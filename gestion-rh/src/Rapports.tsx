@@ -57,7 +57,7 @@ export default function Rapports({
         auteur: auteur.trim(),
         contenu,
       });
-      alert("Rapport enregistré dans PostgreSQL.");
+      alert("Rapport enregistré.");
     } catch (err) {
       alert(err instanceof Error ? err.message : "Erreur lors de l'enregistrement.");
     }

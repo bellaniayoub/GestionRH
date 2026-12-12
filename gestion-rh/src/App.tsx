@@ -50,7 +50,6 @@ function App() {
   const [active, setActive] = useState("Dashboard");
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [dbConnected, setDbConnected] = useState(false);
 
   const [showAccountMenu, setShowAccountMenu] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -79,7 +78,6 @@ function App() {
   const handleLogout = useCallback(() => {
     clearStoredToken();
     setUser(null);
-    setDbConnected(false);
     setEmployees([]);
     setSites([]);
     setAttendance([]);
@@ -148,7 +146,6 @@ function App() {
     setContracts(contractData);
     setRemises(remiseData);
     setReports(reportData);
-    setDbConnected(true);
     setApiError(null);
   }, []);
 
@@ -162,11 +159,10 @@ function App() {
         handleLogout();
         return;
       }
-      setDbConnected(false);
       setApiError(
         err instanceof Error
           ? err.message
-          : "Impossible de joindre le serveur backend Python / PostgreSQL."
+          : "Impossible de joindre le serveur."
       );
     } finally {
       setLoading(false);
@@ -196,11 +192,10 @@ function App() {
           setUser(null);
           return;
         }
-        setDbConnected(false);
         setApiError(
           err instanceof Error
             ? err.message
-            : "Impossible de joindre le serveur backend Python / PostgreSQL."
+            : "Impossible de joindre le serveur."
         );
       })
       .finally(() => {
@@ -725,18 +720,11 @@ function App() {
               {user.companyName} — Bienvenue, {user.fullName}
             </p>
           </div>
-          <span className={`today ${dbConnected ? "" : "today-error"}`}>
-            {dbConnected
-              ? "● PostgreSQL connecté"
-              : loading
-              ? "● Connexion au serveur..."
-              : "● Backend hors ligne"}
-          </span>
         </header>
 
         {loading && (
           <div className="api-banner loading no-print">
-            <span>Chargement des données RH depuis PostgreSQL...</span>
+            <span>Chargement des données RH...</span>
           </div>
         )}
 
