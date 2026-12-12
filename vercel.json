@@ -1,0 +1,11 @@
+{
+  "installCommand": "npm install --prefix gestion-rh",
+  "buildCommand": "npm run build --prefix gestion-rh",
+  "outputDirectory": "gestion-rh/dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
