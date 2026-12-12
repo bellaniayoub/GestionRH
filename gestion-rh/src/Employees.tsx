@@ -1,0 +1,577 @@
+import { useState, type FormEvent } from "react";
+import type { Employee, Site } from "./types";
+
+type EmployeesProps = {
+  employees: Employee[];
+  sites: Site[];
+  onAdd: (employee: Employee) => Promise<void> | void;
+  onUpdate: (employee: Employee) => Promise<void> | void;
+  onDelete: (id: string) => Promise<void> | void;
+};
+
+const emptyEmployee: Employee = {
+  id: "",
+  name: "",
+  poste: "",
+  site: "",
+  status: "Actif",
+  cin: "",
+  telephone: "",
+  dateEmbauche: "",
+  salaire: 0,
+  contrat: "Sans contrat",
+  adresse: "",
+  observations: "",
+};
+
+export default function Employees({
+  employees,
+  sites,
+  onAdd,
+  onUpdate,
+  onDelete,
+}: EmployeesProps) {
+  const [search, setSearch] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Employee | null>(null);
+  const [form, setForm] = useState<Employee>(emptyEmployee);
+
+  // Sortie modal
+  const [showSortie, setShowSortie] = useState<Employee | null>(null);
+  const [dateSortie, setDateSortie] = useState("");
+  const [motifSortie, setMotifSortie] = useState("");
+
+  const filteredEmployees = employees.filter((employee) => {
+    const value = search.toLowerCase();
+
+    return (
+      employee.name.toLowerCase().includes(value) ||
+      employee.cin.toLowerCase().includes(value) ||
+      employee.poste.toLowerCase().includes(value) ||
+      employee.site.toLowerCase().includes(value)
+    );
+  });
+
+  function changeField(field: keyof Employee, value: string | number) {
+    setForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+  }
+
+  function startAdd() {
+    setEditingId(null);
+    setForm({
+      ...emptyEmployee,
+      id: crypto.randomUUID(),
+    });
+    setShowForm(true);
+    setSelected(null);
+  }
+
+  function startEdit(employee: Employee) {
+    setEditingId(employee.id);
+    setForm({ ...employee });
+    setShowForm(true);
+    setSelected(null);
+  }
+
+  function closeForm() {
+    setShowForm(false);
+    setEditingId(null);
+    setForm(emptyEmployee);
+  }
+
+  async function submitEmployee(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!form.name.trim()) {
+      alert("Veuillez saisir le nom de l'employé.");
+      return;
+    }
+
+    if (!form.dateEmbauche) {
+      alert("Veuillez saisir la date d'embauche.");
+      return;
+    }
+
+    if (Number(form.salaire) < 0) {
+      alert("Le salaire ne peut pas être négatif.");
+      return;
+    }
+
+    const employeeToSave: Employee = {
+      ...form,
+      name: form.name.trim(),
+      salaire: Number(form.salaire),
+    };
+
+    try {
+      if (editingId) {
+        await onUpdate(employeeToSave);
+      } else {
+        await onAdd(employeeToSave);
+      }
+      closeForm();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Erreur lors de l'enregistrement.");
+    }
+  }
+
+  async function removeEmployee(employee: Employee) {
+    const confirmed = window.confirm(
+      `Voulez-vous supprimer définitivement ${employee.name} ?`
+    );
+
+    if (confirmed) {
+      try {
+        await onDelete(employee.id);
+        setSelected(null);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : "Erreur lors de la suppression.");
+      }
+    }
+  }
+
+  function openSortie(employee: Employee) {
+    setShowSortie(employee);
+    setDateSortie(new Date().toISOString().slice(0, 10));
+    setMotifSortie("");
+    setSelected(null);
+  }
+
+  function closeSortie() {
+    setShowSortie(null);
+    setDateSortie("");
+    setMotifSortie("");
+  }
+
+  async function confirmSortie(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!showSortie) return;
+
+    if (!dateSortie) {
+      alert("Veuillez choisir la date de sortie.");
+      return;
+    }
+
+    if (!motifSortie.trim()) {
+      alert("Veuillez saisir le motif de sortie.");
+      return;
+    }
+
+    if (
+      showSortie.dateEmbauche &&
+      dateSortie < showSortie.dateEmbauche
+    ) {
+      alert("La date de sortie ne peut pas précéder la date d'embauche.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Confirmer la sortie de ${showSortie.name} ?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await onUpdate({
+        ...showSortie,
+        status: "Sorti",
+        dateSortie,
+        motifSortie: motifSortie.trim(),
+      });
+      closeSortie();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Erreur lors de la mise à jour.");
+    }
+  }
+
+  return (
+    <div className="employees-page">
+      {/* Header */}
+      <div className="page-header">
+        <div>
+          <h1>Gestion des employés</h1>
+          <p>Gestion des informations et du personnel</p>
+        </div>
+
+        <button className="primary-button" onClick={startAdd}>
+          + Ajouter un employé
+        </button>
+      </div>
+
+      {/* Search */}
+      <div className="employees-toolbar">
+        <input
+          type="text"
+          placeholder="Rechercher par nom, CIN, poste ou site..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+
+        <span>{filteredEmployees.length} employé(s)</span>
+      </div>
+
+      {/* Employee form */}
+      {showForm && (
+        <section className="panel employee-form-panel">
+          <h2>{editingId ? "Modifier l'employé" : "Nouvel employé"}</h2>
+
+          <form onSubmit={submitEmployee}>
+            <div className="form-grid">
+              <label>
+                Nom complet
+                <input
+                  value={form.name}
+                  onChange={(e) => changeField("name", e.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                CIN
+                <input
+                  value={form.cin}
+                  onChange={(e) => changeField("cin", e.target.value)}
+                />
+              </label>
+
+              <label>
+                Téléphone
+                <input
+                  value={form.telephone}
+                  onChange={(e) => changeField("telephone", e.target.value)}
+                />
+              </label>
+
+              <label>
+                Poste
+                <input
+                  value={form.poste}
+                  onChange={(e) => changeField("poste", e.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Site
+                <select
+                  value={form.site}
+                  onChange={(e) => changeField("site", e.target.value)}
+                >
+                  <option value="">Choisir un site</option>
+                  {sites.map((site) => (
+                    <option key={site.id} value={site.name}>
+                      {site.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                Date d'embauche
+                <input
+                  type="date"
+                  value={form.dateEmbauche}
+                  onChange={(e) => changeField("dateEmbauche", e.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Salaire
+                <input
+                  type="number"
+                  min="0"
+                  value={form.salaire}
+                  onChange={(e) =>
+                    changeField("salaire", Number(e.target.value))
+                  }
+                />
+              </label>
+
+              <label>
+                Type de contrat
+                <select
+                  value={form.contrat}
+                  onChange={(e) => changeField("contrat", e.target.value)}
+                >
+                  <option value="ANAPEC">ANAPEC</option>
+                  <option value="CDD">CDD</option>
+                  <option value="CDI">CDI</option>
+                  <option value="Sans contrat">Sans contrat</option>
+                </select>
+              </label>
+
+              <label>
+                Statut
+                <select
+                  value={form.status}
+                  onChange={(e) => changeField("status", e.target.value)}
+                >
+                  <option>Actif</option>
+                  <option>Congé</option>
+                  <option>Suspendu</option>
+                </select>
+              </label>
+
+              <label className="full-width">
+                Adresse
+                <input
+                  value={form.adresse}
+                  onChange={(e) => changeField("adresse", e.target.value)}
+                />
+              </label>
+
+              <label className="full-width">
+                Observations
+                <textarea
+                  value={form.observations}
+                  onChange={(e) => changeField("observations", e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div className="form-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={closeForm}
+              >
+                Annuler
+              </button>
+
+              <button type="submit" className="primary-button">
+                {editingId ? "Enregistrer les modifications" : "Ajouter"}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {/* Sortie modal */}
+      {showSortie && (
+        <section className="panel sortie-panel">
+          <h2>Sortie de l'employé</h2>
+
+          <p>
+            Employé : <strong>{showSortie.name}</strong>
+          </p>
+
+          <form onSubmit={confirmSortie}>
+            <label>
+              Date de sortie
+              <input
+                type="date"
+                value={dateSortie}
+                min={showSortie.dateEmbauche || undefined}
+                onChange={(e) => setDateSortie(e.target.value)}
+                required
+              />
+            </label>
+
+            <label>
+              Motif / Observation
+              <textarea
+                value={motifSortie}
+                onChange={(e) => setMotifSortie(e.target.value)}
+                placeholder="Ex : démission, fin de contrat, licenciement..."
+                required
+              />
+            </label>
+
+            <div className="form-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={closeSortie}
+              >
+                Annuler
+              </button>
+
+              <button type="submit" className="danger-button">
+                Confirmer la sortie
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {/* Employee details */}
+      {selected && (
+        <section className="panel employee-details">
+          <div className="details-header">
+            <div>
+              <h2>{selected.name}</h2>
+              <p>{selected.poste}</p>
+            </div>
+
+            <button
+              className="secondary-button"
+              onClick={() => setSelected(null)}
+            >
+              Fermer
+            </button>
+          </div>
+
+          <div className="details-grid">
+            <div>
+              <strong>CIN</strong>
+              <span>{selected.cin || "—"}</span>
+            </div>
+
+            <div>
+              <strong>Téléphone</strong>
+              <span>{selected.telephone || "—"}</span>
+            </div>
+
+            <div>
+              <strong>Site</strong>
+              <span>{selected.site || "—"}</span>
+            </div>
+
+            <div>
+              <strong>Date d'embauche</strong>
+              <span>{selected.dateEmbauche || "—"}</span>
+            </div>
+
+            <div>
+              <strong>Salaire</strong>
+              <span>{selected.salaire} DH</span>
+            </div>
+
+            <div>
+              <strong>Contrat</strong>
+              <span>{selected.contrat || "—"}</span>
+            </div>
+
+            <div>
+              <strong>Statut</strong>
+              <span>{selected.status}</span>
+            </div>
+
+            <div>
+              <strong>Adresse</strong>
+              <span>{selected.adresse || "—"}</span>
+            </div>
+
+            {selected.dateSortie && (
+              <div>
+                <strong>Date de sortie</strong>
+                <span>{selected.dateSortie}</span>
+              </div>
+            )}
+
+            {selected.motifSortie && (
+              <div className="full-width">
+                <strong>Motif de sortie</strong>
+                <span>{selected.motifSortie}</span>
+              </div>
+            )}
+
+            {selected.observations && (
+              <div className="full-width">
+                <strong>Observations</strong>
+                <span>{selected.observations}</span>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Employees table */}
+      <section className="panel">
+        <div className="table-wrapper">
+          <table className="employees-table">
+            <thead>
+              <tr>
+                <th>Matricule</th>
+                <th>Employé</th>
+                <th>Poste</th>
+                <th>Site</th>
+                <th>Statut</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {filteredEmployees.map((employee) => (
+                <tr key={employee.id}>
+                  <td>{employee.id.slice(0, 8)}</td>
+
+                  <td>
+                    <strong>{employee.name}</strong>
+                    <small>{employee.telephone}</small>
+                  </td>
+
+                  <td>{employee.poste}</td>
+
+                  <td>{employee.site || "—"}</td>
+
+                  <td>
+                    <span
+                      className={`status-badge ${
+                        employee.status === "Sorti"
+                          ? "status-sorti"
+                          : employee.status === "Actif"
+                          ? "status-actif"
+                          : "status-other"
+                      }`}
+                    >
+                      {employee.status}
+                    </span>
+                  </td>
+
+                  <td>
+                    <div className="employee-actions">
+                      <button
+                        className="details-button"
+                        onClick={() => setSelected(employee)}
+                      >
+                        Fiche
+                      </button>
+
+                      <button
+                        className="edit-button"
+                        onClick={() => startEdit(employee)}
+                      >
+                        Modifier
+                      </button>
+
+                      {employee.status !== "Sorti" && (
+                        <button
+                          className="danger-button"
+                          onClick={() => openSortie(employee)}
+                        >
+                          Sortie
+                        </button>
+                      )}
+
+                      <button
+                        className="delete-button"
+                        onClick={() => void removeEmployee(employee)}
+                      >
+                        Supprimer
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+
+              {filteredEmployees.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="empty-table">
+                    Aucun employé trouvé.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

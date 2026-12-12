@@ -1,0 +1,207 @@
+from typing import Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class CamelModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+# ===== AUTH & USERS =====
+class UserOut(CamelModel):
+    id: str
+    username: str
+    full_name: str = Field(..., alias="fullName")
+    role: str
+
+
+class LoginRequest(CamelModel):
+    username: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+
+
+class AuthResponse(CamelModel):
+    access_token: str = Field(..., alias="accessToken")
+    token_type: str = Field("bearer", alias="tokenType")
+    user: UserOut
+
+
+class ChangePasswordRequest(CamelModel):
+    current_password: str = Field(..., alias="currentPassword", min_length=1)
+    new_password: str = Field(..., alias="newPassword", min_length=6, max_length=128)
+
+
+# ===== SITES =====
+class SiteBase(CamelModel):
+    name: str = Field(..., min_length=1)
+    client: str = ""
+    address: str = ""
+    manager: str = ""
+    status: str = "Actif"
+
+
+class SiteCreate(SiteBase):
+    id: Optional[str] = None
+
+
+class SiteUpdate(SiteBase):
+    pass
+
+
+class SiteOut(SiteBase):
+    id: str
+
+
+# ===== EMPLOYEES =====
+class EmployeeBase(CamelModel):
+    name: str = Field(..., min_length=1)
+    poste: str = ""
+    site: str = ""
+    status: str = "Actif"
+    cin: str = ""
+    telephone: str = ""
+    date_embauche: str = Field("", alias="dateEmbauche")
+    salaire: float = Field(0.0, ge=0)
+    contrat: str = "Sans contrat"
+    adresse: str = ""
+    observations: str = ""
+    date_sortie: Optional[str] = Field(None, alias="dateSortie")
+    motif_sortie: Optional[str] = Field(None, alias="motifSortie")
+
+
+class EmployeeCreate(EmployeeBase):
+    id: Optional[str] = None
+
+
+class EmployeeUpdate(EmployeeBase):
+    pass
+
+
+class EmployeeOut(EmployeeBase):
+    id: str
+
+
+# ===== ATTENDANCE / POINTAGE =====
+AttendanceStatus = Literal["Présent", "Absent", "Repos", "Congé"]
+
+
+class AttendanceBase(CamelModel):
+    employee_id: str = Field(..., alias="employeeId")
+    date: str
+    status: AttendanceStatus
+    entry_time: str = Field("", alias="entryTime")
+    exit_time: str = Field("", alias="exitTime")
+    overtime: float = 0.0
+    note: str = ""
+
+
+class AttendanceCreate(AttendanceBase):
+    id: Optional[str] = None
+
+
+class AttendanceOut(AttendanceBase):
+    id: str
+
+
+# ===== PLANNING =====
+PlanningStatus = Literal["Travail", "Repos"]
+
+
+class PlanningBase(CamelModel):
+    employee_id: str = Field(..., alias="employeeId")
+    date: str
+    site: str = ""
+    status: PlanningStatus
+    observation: str = ""
+
+
+class PlanningCreate(PlanningBase):
+    id: Optional[str] = None
+
+
+class PlanningOut(PlanningBase):
+    id: str
+
+
+class PlanningValidateRequest(CamelModel):
+    date: str
+
+
+# ===== LEAVES / CONGES =====
+LeaveStatus = Literal["En attente", "Accepté", "Refusé"]
+
+
+class LeaveBase(CamelModel):
+    employee_id: str = Field(..., alias="employeeId")
+    type: str
+    date_debut: str = Field(..., alias="dateDebut")
+    date_fin: str = Field(..., alias="dateFin")
+    motif: str = ""
+    status: LeaveStatus = "En attente"
+    commentaire: str = ""
+
+
+class LeaveCreate(LeaveBase):
+    id: Optional[str] = None
+
+
+class LeaveUpdate(CamelModel):
+    status: Optional[LeaveStatus] = None
+    commentaire: Optional[str] = None
+
+
+class LeaveOut(LeaveBase):
+    id: str
+
+
+# ===== CONTRACTS / CONTRATS =====
+ContractStatus = Literal["En cours", "Résilié", "Terminé"]
+ContractType = Literal["CDI", "CDD", "ANAPEC", "Autre"]
+
+
+class ContractBase(CamelModel):
+    employee_id: str = Field(..., alias="employeeId")
+    salaire: float = Field(..., ge=0)
+    type: ContractType
+    date_debut: str = Field(..., alias="dateDebut")
+    date_fin: str = Field("", alias="dateFin")
+    statut: ContractStatus = "En cours"
+
+
+class ContractCreate(ContractBase):
+    id: Optional[str] = None
+
+
+class ContractOut(ContractBase):
+    id: str
+
+
+# ===== REMISES / PAIE =====
+class RemiseBase(CamelModel):
+    employee_id: str = Field(..., alias="employeeId")
+    type: str
+    motif: str = ""
+    montant: float = Field(..., gt=0)
+
+
+class RemiseCreate(RemiseBase):
+    id: Optional[str] = None
+
+
+class RemiseOut(RemiseBase):
+    id: str
+
+
+# ===== RAPPORTS =====
+class ReportBase(CamelModel):
+    titre: str = Field(..., min_length=1)
+    date: str
+    auteur: str = Field(..., min_length=1)
+    contenu: str = ""
+
+
+class ReportCreate(ReportBase):
+    id: Optional[str] = None
+
+
+class ReportOut(ReportBase):
+    id: str

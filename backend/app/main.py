@@ -1,0 +1,853 @@
+import os
+import time
+import uuid
+from contextlib import asynccontextmanager
+from typing import List
+
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from . import models, schemas
+from .auth import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
+from .database import Base, SessionLocal, engine, get_db
+from .seed import seed_initial_data
+
+
+def init_db() -> None:
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_initial_data(db)
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(
+    title="GestionRH API",
+    description="API backend Python + PostgreSQL pour la gestion des ressources humaines",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
+
+cors_origin_regex = os.getenv(
+    "CORS_ORIGIN_REGEX",
+    r"^https://.*\.vercel\.app$",
+).strip() or None
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_origin_regex=cors_origin_regex,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health")
+def health_check(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {"status": "ok", "database": "connected"}
+
+
+# =========================
+# AUTHENTICATION
+# =========================
+
+
+@app.post("/api/auth/login", response_model=schemas.AuthResponse)
+def login(payload: schemas.LoginRequest, db: Session = Depends(get_db)):
+    username = payload.username.strip().lower()
+    user = (
+        db.query(models.User)
+        .filter(models.User.username.ilike(username))
+        .first()
+    )
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Identifiant ou mot de passe incorrect.",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ce compte est désactivé.",
+        )
+
+    token = create_access_token(user.id, user.username)
+    return schemas.AuthResponse(
+        access_token=token,
+        token_type="bearer",
+        user=schemas.UserOut.model_validate(user),
+    )
+
+
+@app.get("/api/auth/me", response_model=schemas.UserOut)
+def get_me(current_user: models.User = Depends(get_current_user)):
+    return current_user
+
+
+@app.post("/api/auth/change-password")
+def change_password(
+    payload: schemas.ChangePasswordRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=400,
+            detail="Le mot de passe actuel est incorrect.",
+        )
+
+    current_user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"message": "Mot de passe mis à jour avec succès."}
+
+
+# =========================
+# SITES
+# =========================
+
+
+@app.get("/api/sites", response_model=List[schemas.SiteOut])
+def list_sites(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    return (
+        db.query(models.Site)
+        .order_by(models.Site.created_at.asc(), models.Site.id.asc())
+        .all()
+    )
+
+
+@app.post("/api/sites", response_model=schemas.SiteOut, status_code=status.HTTP_201_CREATED)
+def create_site(
+    payload: schemas.SiteCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    name = payload.name.strip()
+    existing = db.query(models.Site).filter(models.Site.name.ilike(name)).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Ce site existe déjà.")
+
+    site_id = payload.id or f"SITE{int(time.time() * 1000) % 1000000:06d}"
+    while db.query(models.Site).filter(models.Site.id == site_id).first():
+        site_id = f"SITE{uuid.uuid4().hex[:6].upper()}"
+
+    site = models.Site(
+        id=site_id,
+        name=name,
+        client=payload.client,
+        address=payload.address,
+        manager=payload.manager,
+        status=payload.status,
+    )
+    db.add(site)
+    db.commit()
+    db.refresh(site)
+    return site
+
+
+@app.put("/api/sites/{site_id}", response_model=schemas.SiteOut)
+def update_site(
+    site_id: str,
+    payload: schemas.SiteUpdate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    site = db.query(models.Site).filter(models.Site.id == site_id).first()
+    if not site:
+        raise HTTPException(status_code=404, detail="Site introuvable.")
+
+    new_name = payload.name.strip()
+    duplicate = (
+        db.query(models.Site)
+        .filter(models.Site.name.ilike(new_name), models.Site.id != site_id)
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Ce site existe déjà.")
+
+    old_name = site.name
+    site.name = new_name
+    site.client = payload.client
+    site.address = payload.address
+    site.manager = payload.manager
+    site.status = payload.status
+
+    if old_name != new_name:
+        db.query(models.Employee).filter(models.Employee.site == old_name).update(
+            {models.Employee.site: new_name}, synchronize_session=False
+        )
+        db.query(models.PlanningEntry).filter(models.PlanningEntry.site == old_name).update(
+            {models.PlanningEntry.site: new_name}, synchronize_session=False
+        )
+
+    db.commit()
+    db.refresh(site)
+    return site
+
+
+@app.delete("/api/sites/{site_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_site(
+    site_id: str,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    site = db.query(models.Site).filter(models.Site.id == site_id).first()
+    if not site:
+        raise HTTPException(status_code=404, detail="Site introuvable.")
+
+    assigned_count = (
+        db.query(models.Employee).filter(models.Employee.site == site.name).count()
+    )
+    if assigned_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Ce site contient {assigned_count} employé(s). Réaffectez-les avant de supprimer le site.",
+        )
+
+    db.delete(site)
+    db.commit()
+
+
+# =========================
+# EMPLOYEES
+# =========================
+
+
+@app.get("/api/employees", response_model=List[schemas.EmployeeOut])
+def list_employees(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    return (
+        db.query(models.Employee)
+        .order_by(models.Employee.created_at.asc(), models.Employee.id.asc())
+        .all()
+    )
+
+
+@app.post("/api/employees", response_model=schemas.EmployeeOut, status_code=status.HTTP_201_CREATED)
+def create_employee(
+    payload: schemas.EmployeeCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    emp_id = payload.id or str(uuid.uuid4())
+    if db.query(models.Employee).filter(models.Employee.id == emp_id).first():
+        emp_id = str(uuid.uuid4())
+
+    employee = models.Employee(
+        id=emp_id,
+        name=payload.name.strip(),
+        poste=payload.poste,
+        site=payload.site,
+        status=payload.status,
+        cin=payload.cin,
+        telephone=payload.telephone,
+        date_embauche=payload.date_embauche,
+        salaire=payload.salaire,
+        contrat=payload.contrat,
+        adresse=payload.adresse,
+        observations=payload.observations,
+        date_sortie=payload.date_sortie,
+        motif_sortie=payload.motif_sortie,
+    )
+    db.add(employee)
+    db.commit()
+    db.refresh(employee)
+    return employee
+
+
+@app.put("/api/employees/{employee_id}", response_model=schemas.EmployeeOut)
+def update_employee(
+    employee_id: str,
+    payload: schemas.EmployeeUpdate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    employee = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+
+    employee.name = payload.name.strip()
+    employee.poste = payload.poste
+    employee.site = payload.site
+    employee.status = payload.status
+    employee.cin = payload.cin
+    employee.telephone = payload.telephone
+    employee.date_embauche = payload.date_embauche
+    employee.salaire = payload.salaire
+    employee.contrat = payload.contrat
+    employee.adresse = payload.adresse
+    employee.observations = payload.observations
+    employee.date_sortie = payload.date_sortie
+    employee.motif_sortie = payload.motif_sortie
+
+    db.commit()
+    db.refresh(employee)
+    return employee
+
+
+@app.delete("/api/employees/{employee_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_employee(
+    employee_id: str,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    employee = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+
+    db.delete(employee)
+    db.commit()
+
+
+# =========================
+# ATTENDANCE / POINTAGE
+# =========================
+
+
+@app.get("/api/attendance", response_model=List[schemas.AttendanceOut])
+def list_attendance(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    return db.query(models.Attendance).order_by(models.Attendance.date.desc()).all()
+
+
+@app.post("/api/attendance", response_model=schemas.AttendanceOut, status_code=status.HTTP_201_CREATED)
+def upsert_attendance(
+    payload: schemas.AttendanceCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+
+    existing = (
+        db.query(models.Attendance)
+        .filter(
+            models.Attendance.employee_id == payload.employee_id,
+            models.Attendance.date == payload.date,
+        )
+        .first()
+    )
+
+    if existing:
+        existing.status = payload.status
+        existing.entry_time = payload.entry_time
+        existing.exit_time = payload.exit_time
+        existing.overtime = payload.overtime
+        existing.note = payload.note
+        db.commit()
+        db.refresh(existing)
+        return existing
+
+    record = models.Attendance(
+        id=payload.id or f"PTR-{payload.employee_id}-{payload.date}-{int(time.time() * 1000)}",
+        employee_id=payload.employee_id,
+        date=payload.date,
+        status=payload.status,
+        entry_time=payload.entry_time,
+        exit_time=payload.exit_time,
+        overtime=payload.overtime,
+        note=payload.note,
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+@app.delete("/api/attendance/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_attendance(
+    record_id: str,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    record = db.query(models.Attendance).filter(models.Attendance.id == record_id).first()
+    if not record:
+        raise HTTPException(status_code=404, detail="Pointage introuvable.")
+    db.delete(record)
+    db.commit()
+
+
+# =========================
+# PLANNING
+# =========================
+
+
+@app.get("/api/planning", response_model=List[schemas.PlanningOut])
+def list_planning(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    return db.query(models.PlanningEntry).order_by(models.PlanningEntry.date.asc()).all()
+
+
+@app.post("/api/planning", response_model=schemas.PlanningOut, status_code=status.HTTP_201_CREATED)
+def create_planning(
+    payload: schemas.PlanningCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+
+    duplicate = (
+        db.query(models.PlanningEntry)
+        .filter(
+            models.PlanningEntry.employee_id == payload.employee_id,
+            models.PlanningEntry.date == payload.date,
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(
+            status_code=400,
+            detail="Cet employé possède déjà une affectation pour cette date.",
+        )
+
+    if payload.status == "Travail":
+        on_leave = (
+            db.query(models.Leave)
+            .filter(
+                models.Leave.employee_id == payload.employee_id,
+                models.Leave.status == "Accepté",
+                models.Leave.date_debut <= payload.date,
+                models.Leave.date_fin >= payload.date,
+            )
+            .first()
+        )
+        if on_leave:
+            raise HTTPException(
+                status_code=400,
+                detail="Cet employé est en congé accepté durant cette période.",
+            )
+
+    entry = models.PlanningEntry(
+        id=payload.id or str(uuid.uuid4()),
+        employee_id=payload.employee_id,
+        date=payload.date,
+        site="" if payload.status == "Repos" else payload.site,
+        status=payload.status,
+        observation=payload.observation,
+    )
+    db.add(entry)
+    db.commit()
+    db.refresh(entry)
+    return entry
+
+
+@app.put("/api/planning/{entry_id}", response_model=schemas.PlanningOut)
+def update_planning(
+    entry_id: str,
+    payload: schemas.PlanningCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    entry = db.query(models.PlanningEntry).filter(models.PlanningEntry.id == entry_id).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Affectation introuvable.")
+
+    duplicate = (
+        db.query(models.PlanningEntry)
+        .filter(
+            models.PlanningEntry.employee_id == payload.employee_id,
+            models.PlanningEntry.date == payload.date,
+            models.PlanningEntry.id != entry_id,
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(
+            status_code=400,
+            detail="Cet employé possède déjà une affectation pour cette date.",
+        )
+
+    entry.employee_id = payload.employee_id
+    entry.date = payload.date
+    entry.site = "" if payload.status == "Repos" else payload.site
+    entry.status = payload.status
+    entry.observation = payload.observation
+
+    db.commit()
+    db.refresh(entry)
+    return entry
+
+
+@app.delete("/api/planning/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_planning(
+    entry_id: str,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    entry = db.query(models.PlanningEntry).filter(models.PlanningEntry.id == entry_id).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Affectation introuvable.")
+    db.delete(entry)
+    db.commit()
+
+
+@app.post("/api/planning/validate", response_model=List[schemas.AttendanceOut])
+def validate_planning(
+    payload: schemas.PlanningValidateRequest,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    date = payload.date
+    day_entries = (
+        db.query(models.PlanningEntry).filter(models.PlanningEntry.date == date).all()
+    )
+    accepted_leaves = (
+        db.query(models.Leave)
+        .filter(
+            models.Leave.status == "Accepté",
+            models.Leave.date_debut <= date,
+            models.Leave.date_fin >= date,
+        )
+        .all()
+    )
+
+    for leave in accepted_leaves:
+        existing = (
+            db.query(models.Attendance)
+            .filter(
+                models.Attendance.employee_id == leave.employee_id,
+                models.Attendance.date == date,
+            )
+            .first()
+        )
+        if existing:
+            existing.status = "Congé"
+            existing.entry_time = ""
+            existing.exit_time = ""
+            existing.overtime = 0
+            existing.note = "Congé accepté"
+        else:
+            db.add(
+                models.Attendance(
+                    id=str(uuid.uuid4()),
+                    employee_id=leave.employee_id,
+                    date=date,
+                    status="Congé",
+                    entry_time="",
+                    exit_time="",
+                    overtime=0,
+                    note="Congé accepté",
+                )
+            )
+
+    for entry in day_entries:
+        att_status = "Présent" if entry.status == "Travail" else "Repos"
+        existing = (
+            db.query(models.Attendance)
+            .filter(
+                models.Attendance.employee_id == entry.employee_id,
+                models.Attendance.date == date,
+            )
+            .first()
+        )
+        if existing:
+            existing.status = att_status
+            existing.note = entry.observation
+        else:
+            db.add(
+                models.Attendance(
+                    id=str(uuid.uuid4()),
+                    employee_id=entry.employee_id,
+                    date=date,
+                    status=att_status,
+                    entry_time="",
+                    exit_time="",
+                    overtime=0,
+                    note=entry.observation,
+                )
+            )
+
+    db.commit()
+    return db.query(models.Attendance).order_by(models.Attendance.date.desc()).all()
+
+
+# =========================
+# LEAVES / CONGES
+# =========================
+
+
+@app.get("/api/leaves", response_model=List[schemas.LeaveOut])
+def list_leaves(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    return db.query(models.Leave).order_by(models.Leave.date_debut.desc()).all()
+
+
+@app.post("/api/leaves", response_model=schemas.LeaveOut, status_code=status.HTTP_201_CREATED)
+def create_leave(
+    payload: schemas.LeaveCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    if payload.date_fin < payload.date_debut:
+        raise HTTPException(
+            status_code=400,
+            detail="La date de fin doit être après la date de début.",
+        )
+
+    leave = models.Leave(
+        id=payload.id or str(uuid.uuid4()),
+        employee_id=payload.employee_id,
+        type=payload.type,
+        date_debut=payload.date_debut,
+        date_fin=payload.date_fin,
+        motif=payload.motif,
+        status=payload.status,
+        commentaire=payload.commentaire,
+    )
+    db.add(leave)
+    db.commit()
+    db.refresh(leave)
+    return leave
+
+
+@app.patch("/api/leaves/{leave_id}", response_model=schemas.LeaveOut)
+def update_leave(
+    leave_id: str,
+    payload: schemas.LeaveUpdate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    leave = db.query(models.Leave).filter(models.Leave.id == leave_id).first()
+    if not leave:
+        raise HTTPException(status_code=404, detail="Demande de congé introuvable.")
+
+    if payload.status is not None:
+        leave.status = payload.status
+    if payload.commentaire is not None:
+        leave.commentaire = payload.commentaire
+
+    db.commit()
+    db.refresh(leave)
+    return leave
+
+
+@app.delete("/api/leaves/{leave_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_leave(
+    leave_id: str,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    leave = db.query(models.Leave).filter(models.Leave.id == leave_id).first()
+    if not leave:
+        raise HTTPException(status_code=404, detail="Demande de congé introuvable.")
+    db.delete(leave)
+    db.commit()
+
+
+# =========================
+# CONTRACTS / CONTRATS
+# =========================
+
+
+@app.get("/api/contracts", response_model=List[schemas.ContractOut])
+def list_contracts(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    return db.query(models.Contract).order_by(models.Contract.date_debut.desc()).all()
+
+
+@app.post("/api/contracts", response_model=schemas.ContractOut, status_code=status.HTTP_201_CREATED)
+def create_contract(
+    payload: schemas.ContractCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    if payload.date_fin and payload.date_fin < payload.date_debut:
+        raise HTTPException(
+            status_code=400,
+            detail="La date de fin doit être après la date de début.",
+        )
+
+    contract = models.Contract(
+        id=payload.id or str(int(time.time() * 1000)),
+        employee_id=payload.employee_id,
+        salaire=payload.salaire,
+        type=payload.type,
+        date_debut=payload.date_debut,
+        date_fin=payload.date_fin,
+        statut=payload.statut,
+    )
+    db.add(contract)
+    db.commit()
+    db.refresh(contract)
+    return contract
+
+
+@app.put("/api/contracts/{contract_id}", response_model=schemas.ContractOut)
+def update_contract(
+    contract_id: str,
+    payload: schemas.ContractCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    contract = db.query(models.Contract).filter(models.Contract.id == contract_id).first()
+    if not contract:
+        raise HTTPException(status_code=404, detail="Contrat introuvable.")
+    if payload.date_fin and payload.date_fin < payload.date_debut:
+        raise HTTPException(
+            status_code=400,
+            detail="La date de fin doit être après la date de début.",
+        )
+
+    contract.employee_id = payload.employee_id
+    contract.salaire = payload.salaire
+    contract.type = payload.type
+    contract.date_debut = payload.date_debut
+    contract.date_fin = payload.date_fin
+    contract.statut = payload.statut
+
+    db.commit()
+    db.refresh(contract)
+    return contract
+
+
+@app.delete("/api/contracts/{contract_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_contract(
+    contract_id: str,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    contract = db.query(models.Contract).filter(models.Contract.id == contract_id).first()
+    if not contract:
+        raise HTTPException(status_code=404, detail="Contrat introuvable.")
+    db.delete(contract)
+    db.commit()
+
+
+# =========================
+# REMISES / PAIE
+# =========================
+
+
+@app.get("/api/remises", response_model=List[schemas.RemiseOut])
+def list_remises(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    return db.query(models.Remise).all()
+
+
+@app.post("/api/remises", response_model=schemas.RemiseOut, status_code=status.HTTP_201_CREATED)
+def create_remise(
+    payload: schemas.RemiseCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+
+    remise = models.Remise(
+        id=payload.id or str(uuid.uuid4()),
+        employee_id=payload.employee_id,
+        type=payload.type,
+        motif=payload.motif,
+        montant=payload.montant,
+    )
+    db.add(remise)
+    db.commit()
+    db.refresh(remise)
+    return remise
+
+
+@app.delete("/api/remises/{remise_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_remise(
+    remise_id: str,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    remise = db.query(models.Remise).filter(models.Remise.id == remise_id).first()
+    if not remise:
+        raise HTTPException(status_code=404, detail="Remise introuvable.")
+    db.delete(remise)
+    db.commit()
+
+
+# =========================
+# REPORTS / RAPPORTS
+# =========================
+
+
+@app.get("/api/reports", response_model=List[schemas.ReportOut])
+def list_reports(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    return db.query(models.Report).order_by(models.Report.created_at.desc()).all()
+
+
+@app.post("/api/reports", response_model=schemas.ReportOut, status_code=status.HTTP_201_CREATED)
+def create_report(
+    payload: schemas.ReportCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    report = models.Report(
+        id=payload.id or str(uuid.uuid4()),
+        titre=payload.titre.strip(),
+        date=payload.date,
+        auteur=payload.auteur.strip(),
+        contenu=payload.contenu,
+    )
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+    return report
+
+
+@app.delete("/api/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_report(
+    report_id: str,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_current_user),
+):
+    report = db.query(models.Report).filter(models.Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Rapport introuvable.")
+    db.delete(report)
+    db.commit()
