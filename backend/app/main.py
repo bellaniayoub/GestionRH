@@ -12,15 +12,18 @@ from sqlalchemy.orm import Session
 from . import models, schemas
 from .auth import (
     create_access_token,
+    get_admin_user,
     get_current_user,
     hash_password,
     verify_password,
 )
 from .database import Base, SessionLocal, engine, get_db
+from .migrations import run_schema_migrations
 from .seed import seed_initial_data
 
 
 def init_db() -> None:
+    run_schema_migrations()
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -51,10 +54,13 @@ cors_origins = [
     if origin.strip()
 ]
 
-cors_origin_regex = os.getenv(
-    "CORS_ORIGIN_REGEX",
-    r"^https://.*\.vercel\.app$",
-).strip() or None
+cors_origin_regex = (
+    os.getenv(
+        "CORS_ORIGIN_REGEX",
+        r"^https://.*\.vercel\.app$",
+    ).strip()
+    or None
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -64,6 +70,22 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _get_company_employee(
+    db: Session, employee_id: str, company_id: str
+) -> models.Employee:
+    employee = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.id == employee_id,
+            models.Employee.company_id == company_id,
+        )
+        .first()
+    )
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    return employee
 
 
 @app.get("/api/health")
@@ -127,6 +149,158 @@ def change_password(
 
 
 # =========================
+# ADMIN: COMPANY ACCOUNTS & USERS
+# =========================
+
+
+def _serialize_admin_user(user: models.User, db: Session) -> schemas.AdminUserOut:
+    emp_count = (
+        db.query(models.Employee)
+        .filter(models.Employee.company_id == user.company_id)
+        .count()
+    )
+    site_count = (
+        db.query(models.Site)
+        .filter(models.Site.company_id == user.company_id)
+        .count()
+    )
+    return schemas.AdminUserOut(
+        id=user.id,
+        username=user.username,
+        full_name=user.full_name,
+        role=user.role,
+        is_admin=user.is_admin,
+        is_active=user.is_active,
+        company_id=user.company_id,
+        company_name=user.company_name,
+        employee_count=emp_count,
+        site_count=site_count,
+    )
+
+
+@app.get("/api/admin/users", response_model=List[schemas.AdminUserOut])
+def list_users_admin(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_admin_user),
+):
+    users = db.query(models.User).order_by(models.User.created_at.asc()).all()
+    return [_serialize_admin_user(u, db) for u in users]
+
+
+@app.post(
+    "/api/admin/users",
+    response_model=schemas.AdminUserOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_user_admin(
+    payload: schemas.AdminUserCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(get_admin_user),
+):
+    username = payload.username.strip().lower()
+    if (
+        db.query(models.User)
+        .filter(models.User.username.ilike(username))
+        .first()
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Ce nom d'utilisateur existe déjà.",
+        )
+
+    company = models.Company(
+        id=f"CMP-{uuid.uuid4().hex[:8].upper()}",
+        name=payload.company_name.strip(),
+    )
+    db.add(company)
+    db.flush()
+
+    user = models.User(
+        id=f"USR-{uuid.uuid4().hex[:8].upper()}",
+        username=username,
+        full_name=payload.full_name.strip(),
+        role=payload.role.strip() or "Responsable RH",
+        password_hash=hash_password(payload.password),
+        is_active=True,
+        is_admin=payload.is_admin,
+        company_id=company.id,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return _serialize_admin_user(user, db)
+
+
+@app.patch("/api/admin/users/{user_id}", response_model=schemas.AdminUserOut)
+def update_user_admin(
+    user_id: str,
+    payload: schemas.AdminUserUpdate,
+    db: Session = Depends(get_db),
+    admin_user: models.User = Depends(get_admin_user),
+):
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+
+    if user.id == admin_user.id and payload.is_active is False:
+        raise HTTPException(
+            status_code=400,
+            detail="Impossible de désactiver votre propre compte administrateur.",
+        )
+
+    if payload.full_name is not None:
+        user.full_name = payload.full_name.strip()
+    if payload.role is not None:
+        user.role = payload.role.strip() or user.role
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
+    if payload.password:
+        user.password_hash = hash_password(payload.password)
+    if payload.company_name is not None and user.company:
+        user.company.name = payload.company_name.strip()
+
+    db.commit()
+    db.refresh(user)
+    return _serialize_admin_user(user, db)
+
+
+@app.delete("/api/admin/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user_admin(
+    user_id: str,
+    db: Session = Depends(get_db),
+    admin_user: models.User = Depends(get_admin_user),
+):
+    if user_id == admin_user.id:
+        raise HTTPException(
+            status_code=400,
+            detail="Vous ne pouvez pas supprimer votre propre compte.",
+        )
+
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+
+    company_id = user.company_id
+    other_users_count = (
+        db.query(models.User)
+        .filter(models.User.company_id == company_id, models.User.id != user.id)
+        .count()
+    )
+
+    db.delete(user)
+    db.flush()
+
+    if other_users_count == 0:
+        company = (
+            db.query(models.Company).filter(models.Company.id == company_id).first()
+        )
+        if company:
+            db.delete(company)
+
+    db.commit()
+
+
+# =========================
 # SITES
 # =========================
 
@@ -134,10 +308,11 @@ def change_password(
 @app.get("/api/sites", response_model=List[schemas.SiteOut])
 def list_sites(
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     return (
         db.query(models.Site)
+        .filter(models.Site.company_id == current_user.company_id)
         .order_by(models.Site.created_at.asc(), models.Site.id.asc())
         .all()
     )
@@ -147,10 +322,17 @@ def list_sites(
 def create_site(
     payload: schemas.SiteCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     name = payload.name.strip()
-    existing = db.query(models.Site).filter(models.Site.name.ilike(name)).first()
+    existing = (
+        db.query(models.Site)
+        .filter(
+            models.Site.company_id == current_user.company_id,
+            models.Site.name.ilike(name),
+        )
+        .first()
+    )
     if existing:
         raise HTTPException(status_code=400, detail="Ce site existe déjà.")
 
@@ -160,6 +342,7 @@ def create_site(
 
     site = models.Site(
         id=site_id,
+        company_id=current_user.company_id,
         name=name,
         client=payload.client,
         address=payload.address,
@@ -177,16 +360,27 @@ def update_site(
     site_id: str,
     payload: schemas.SiteUpdate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    site = db.query(models.Site).filter(models.Site.id == site_id).first()
+    site = (
+        db.query(models.Site)
+        .filter(
+            models.Site.id == site_id,
+            models.Site.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not site:
         raise HTTPException(status_code=404, detail="Site introuvable.")
 
     new_name = payload.name.strip()
     duplicate = (
         db.query(models.Site)
-        .filter(models.Site.name.ilike(new_name), models.Site.id != site_id)
+        .filter(
+            models.Site.company_id == current_user.company_id,
+            models.Site.name.ilike(new_name),
+            models.Site.id != site_id,
+        )
         .first()
     )
     if duplicate:
@@ -200,12 +394,14 @@ def update_site(
     site.status = payload.status
 
     if old_name != new_name:
-        db.query(models.Employee).filter(models.Employee.site == old_name).update(
-            {models.Employee.site: new_name}, synchronize_session=False
-        )
-        db.query(models.PlanningEntry).filter(models.PlanningEntry.site == old_name).update(
-            {models.PlanningEntry.site: new_name}, synchronize_session=False
-        )
+        db.query(models.Employee).filter(
+            models.Employee.company_id == current_user.company_id,
+            models.Employee.site == old_name,
+        ).update({models.Employee.site: new_name}, synchronize_session=False)
+        db.query(models.PlanningEntry).filter(
+            models.PlanningEntry.company_id == current_user.company_id,
+            models.PlanningEntry.site == old_name,
+        ).update({models.PlanningEntry.site: new_name}, synchronize_session=False)
 
     db.commit()
     db.refresh(site)
@@ -216,14 +412,26 @@ def update_site(
 def delete_site(
     site_id: str,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    site = db.query(models.Site).filter(models.Site.id == site_id).first()
+    site = (
+        db.query(models.Site)
+        .filter(
+            models.Site.id == site_id,
+            models.Site.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not site:
         raise HTTPException(status_code=404, detail="Site introuvable.")
 
     assigned_count = (
-        db.query(models.Employee).filter(models.Employee.site == site.name).count()
+        db.query(models.Employee)
+        .filter(
+            models.Employee.company_id == current_user.company_id,
+            models.Employee.site == site.name,
+        )
+        .count()
     )
     if assigned_count > 0:
         raise HTTPException(
@@ -243,10 +451,11 @@ def delete_site(
 @app.get("/api/employees", response_model=List[schemas.EmployeeOut])
 def list_employees(
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     return (
         db.query(models.Employee)
+        .filter(models.Employee.company_id == current_user.company_id)
         .order_by(models.Employee.created_at.asc(), models.Employee.id.asc())
         .all()
     )
@@ -256,7 +465,7 @@ def list_employees(
 def create_employee(
     payload: schemas.EmployeeCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     emp_id = payload.id or str(uuid.uuid4())
     if db.query(models.Employee).filter(models.Employee.id == emp_id).first():
@@ -264,6 +473,7 @@ def create_employee(
 
     employee = models.Employee(
         id=emp_id,
+        company_id=current_user.company_id,
         name=payload.name.strip(),
         poste=payload.poste,
         site=payload.site,
@@ -289,11 +499,9 @@ def update_employee(
     employee_id: str,
     payload: schemas.EmployeeUpdate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    employee = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    employee = _get_company_employee(db, employee_id, current_user.company_id)
 
     employee.name = payload.name.strip()
     employee.poste = payload.poste
@@ -318,12 +526,9 @@ def update_employee(
 def delete_employee(
     employee_id: str,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    employee = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Employé introuvable.")
-
+    employee = _get_company_employee(db, employee_id, current_user.company_id)
     db.delete(employee)
     db.commit()
 
@@ -336,24 +541,28 @@ def delete_employee(
 @app.get("/api/attendance", response_model=List[schemas.AttendanceOut])
 def list_attendance(
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    return db.query(models.Attendance).order_by(models.Attendance.date.desc()).all()
+    return (
+        db.query(models.Attendance)
+        .filter(models.Attendance.company_id == current_user.company_id)
+        .order_by(models.Attendance.date.desc())
+        .all()
+    )
 
 
 @app.post("/api/attendance", response_model=schemas.AttendanceOut, status_code=status.HTTP_201_CREATED)
 def upsert_attendance(
     payload: schemas.AttendanceCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    _get_company_employee(db, payload.employee_id, current_user.company_id)
 
     existing = (
         db.query(models.Attendance)
         .filter(
+            models.Attendance.company_id == current_user.company_id,
             models.Attendance.employee_id == payload.employee_id,
             models.Attendance.date == payload.date,
         )
@@ -372,6 +581,7 @@ def upsert_attendance(
 
     record = models.Attendance(
         id=payload.id or f"PTR-{payload.employee_id}-{payload.date}-{int(time.time() * 1000)}",
+        company_id=current_user.company_id,
         employee_id=payload.employee_id,
         date=payload.date,
         status=payload.status,
@@ -390,9 +600,16 @@ def upsert_attendance(
 def delete_attendance(
     record_id: str,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    record = db.query(models.Attendance).filter(models.Attendance.id == record_id).first()
+    record = (
+        db.query(models.Attendance)
+        .filter(
+            models.Attendance.id == record_id,
+            models.Attendance.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not record:
         raise HTTPException(status_code=404, detail="Pointage introuvable.")
     db.delete(record)
@@ -407,24 +624,28 @@ def delete_attendance(
 @app.get("/api/planning", response_model=List[schemas.PlanningOut])
 def list_planning(
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    return db.query(models.PlanningEntry).order_by(models.PlanningEntry.date.asc()).all()
+    return (
+        db.query(models.PlanningEntry)
+        .filter(models.PlanningEntry.company_id == current_user.company_id)
+        .order_by(models.PlanningEntry.date.asc())
+        .all()
+    )
 
 
 @app.post("/api/planning", response_model=schemas.PlanningOut, status_code=status.HTTP_201_CREATED)
 def create_planning(
     payload: schemas.PlanningCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    _get_company_employee(db, payload.employee_id, current_user.company_id)
 
     duplicate = (
         db.query(models.PlanningEntry)
         .filter(
+            models.PlanningEntry.company_id == current_user.company_id,
             models.PlanningEntry.employee_id == payload.employee_id,
             models.PlanningEntry.date == payload.date,
         )
@@ -440,6 +661,7 @@ def create_planning(
         on_leave = (
             db.query(models.Leave)
             .filter(
+                models.Leave.company_id == current_user.company_id,
                 models.Leave.employee_id == payload.employee_id,
                 models.Leave.status == "Accepté",
                 models.Leave.date_debut <= payload.date,
@@ -455,6 +677,7 @@ def create_planning(
 
     entry = models.PlanningEntry(
         id=payload.id or str(uuid.uuid4()),
+        company_id=current_user.company_id,
         employee_id=payload.employee_id,
         date=payload.date,
         site="" if payload.status == "Repos" else payload.site,
@@ -472,15 +695,25 @@ def update_planning(
     entry_id: str,
     payload: schemas.PlanningCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    entry = db.query(models.PlanningEntry).filter(models.PlanningEntry.id == entry_id).first()
+    entry = (
+        db.query(models.PlanningEntry)
+        .filter(
+            models.PlanningEntry.id == entry_id,
+            models.PlanningEntry.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not entry:
         raise HTTPException(status_code=404, detail="Affectation introuvable.")
+
+    _get_company_employee(db, payload.employee_id, current_user.company_id)
 
     duplicate = (
         db.query(models.PlanningEntry)
         .filter(
+            models.PlanningEntry.company_id == current_user.company_id,
             models.PlanningEntry.employee_id == payload.employee_id,
             models.PlanningEntry.date == payload.date,
             models.PlanningEntry.id != entry_id,
@@ -508,9 +741,16 @@ def update_planning(
 def delete_planning(
     entry_id: str,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    entry = db.query(models.PlanningEntry).filter(models.PlanningEntry.id == entry_id).first()
+    entry = (
+        db.query(models.PlanningEntry)
+        .filter(
+            models.PlanningEntry.id == entry_id,
+            models.PlanningEntry.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not entry:
         raise HTTPException(status_code=404, detail="Affectation introuvable.")
     db.delete(entry)
@@ -521,15 +761,21 @@ def delete_planning(
 def validate_planning(
     payload: schemas.PlanningValidateRequest,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     date = payload.date
     day_entries = (
-        db.query(models.PlanningEntry).filter(models.PlanningEntry.date == date).all()
+        db.query(models.PlanningEntry)
+        .filter(
+            models.PlanningEntry.company_id == current_user.company_id,
+            models.PlanningEntry.date == date,
+        )
+        .all()
     )
     accepted_leaves = (
         db.query(models.Leave)
         .filter(
+            models.Leave.company_id == current_user.company_id,
             models.Leave.status == "Accepté",
             models.Leave.date_debut <= date,
             models.Leave.date_fin >= date,
@@ -541,6 +787,7 @@ def validate_planning(
         existing = (
             db.query(models.Attendance)
             .filter(
+                models.Attendance.company_id == current_user.company_id,
                 models.Attendance.employee_id == leave.employee_id,
                 models.Attendance.date == date,
             )
@@ -556,6 +803,7 @@ def validate_planning(
             db.add(
                 models.Attendance(
                     id=str(uuid.uuid4()),
+                    company_id=current_user.company_id,
                     employee_id=leave.employee_id,
                     date=date,
                     status="Congé",
@@ -571,6 +819,7 @@ def validate_planning(
         existing = (
             db.query(models.Attendance)
             .filter(
+                models.Attendance.company_id == current_user.company_id,
                 models.Attendance.employee_id == entry.employee_id,
                 models.Attendance.date == date,
             )
@@ -583,6 +832,7 @@ def validate_planning(
             db.add(
                 models.Attendance(
                     id=str(uuid.uuid4()),
+                    company_id=current_user.company_id,
                     employee_id=entry.employee_id,
                     date=date,
                     status=att_status,
@@ -594,7 +844,12 @@ def validate_planning(
             )
 
     db.commit()
-    return db.query(models.Attendance).order_by(models.Attendance.date.desc()).all()
+    return (
+        db.query(models.Attendance)
+        .filter(models.Attendance.company_id == current_user.company_id)
+        .order_by(models.Attendance.date.desc())
+        .all()
+    )
 
 
 # =========================
@@ -605,20 +860,23 @@ def validate_planning(
 @app.get("/api/leaves", response_model=List[schemas.LeaveOut])
 def list_leaves(
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    return db.query(models.Leave).order_by(models.Leave.date_debut.desc()).all()
+    return (
+        db.query(models.Leave)
+        .filter(models.Leave.company_id == current_user.company_id)
+        .order_by(models.Leave.date_debut.desc())
+        .all()
+    )
 
 
 @app.post("/api/leaves", response_model=schemas.LeaveOut, status_code=status.HTTP_201_CREATED)
 def create_leave(
     payload: schemas.LeaveCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    _get_company_employee(db, payload.employee_id, current_user.company_id)
     if payload.date_fin < payload.date_debut:
         raise HTTPException(
             status_code=400,
@@ -627,6 +885,7 @@ def create_leave(
 
     leave = models.Leave(
         id=payload.id or str(uuid.uuid4()),
+        company_id=current_user.company_id,
         employee_id=payload.employee_id,
         type=payload.type,
         date_debut=payload.date_debut,
@@ -646,9 +905,16 @@ def update_leave(
     leave_id: str,
     payload: schemas.LeaveUpdate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    leave = db.query(models.Leave).filter(models.Leave.id == leave_id).first()
+    leave = (
+        db.query(models.Leave)
+        .filter(
+            models.Leave.id == leave_id,
+            models.Leave.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not leave:
         raise HTTPException(status_code=404, detail="Demande de congé introuvable.")
 
@@ -666,9 +932,16 @@ def update_leave(
 def delete_leave(
     leave_id: str,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    leave = db.query(models.Leave).filter(models.Leave.id == leave_id).first()
+    leave = (
+        db.query(models.Leave)
+        .filter(
+            models.Leave.id == leave_id,
+            models.Leave.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not leave:
         raise HTTPException(status_code=404, detail="Demande de congé introuvable.")
     db.delete(leave)
@@ -683,20 +956,23 @@ def delete_leave(
 @app.get("/api/contracts", response_model=List[schemas.ContractOut])
 def list_contracts(
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    return db.query(models.Contract).order_by(models.Contract.date_debut.desc()).all()
+    return (
+        db.query(models.Contract)
+        .filter(models.Contract.company_id == current_user.company_id)
+        .order_by(models.Contract.date_debut.desc())
+        .all()
+    )
 
 
 @app.post("/api/contracts", response_model=schemas.ContractOut, status_code=status.HTTP_201_CREATED)
 def create_contract(
     payload: schemas.ContractCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    _get_company_employee(db, payload.employee_id, current_user.company_id)
     if payload.date_fin and payload.date_fin < payload.date_debut:
         raise HTTPException(
             status_code=400,
@@ -705,6 +981,7 @@ def create_contract(
 
     contract = models.Contract(
         id=payload.id or str(int(time.time() * 1000)),
+        company_id=current_user.company_id,
         employee_id=payload.employee_id,
         salaire=payload.salaire,
         type=payload.type,
@@ -723,11 +1000,19 @@ def update_contract(
     contract_id: str,
     payload: schemas.ContractCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    contract = db.query(models.Contract).filter(models.Contract.id == contract_id).first()
+    contract = (
+        db.query(models.Contract)
+        .filter(
+            models.Contract.id == contract_id,
+            models.Contract.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not contract:
         raise HTTPException(status_code=404, detail="Contrat introuvable.")
+    _get_company_employee(db, payload.employee_id, current_user.company_id)
     if payload.date_fin and payload.date_fin < payload.date_debut:
         raise HTTPException(
             status_code=400,
@@ -750,9 +1035,16 @@ def update_contract(
 def delete_contract(
     contract_id: str,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    contract = db.query(models.Contract).filter(models.Contract.id == contract_id).first()
+    contract = (
+        db.query(models.Contract)
+        .filter(
+            models.Contract.id == contract_id,
+            models.Contract.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not contract:
         raise HTTPException(status_code=404, detail="Contrat introuvable.")
     db.delete(contract)
@@ -767,23 +1059,26 @@ def delete_contract(
 @app.get("/api/remises", response_model=List[schemas.RemiseOut])
 def list_remises(
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    return db.query(models.Remise).all()
+    return (
+        db.query(models.Remise)
+        .filter(models.Remise.company_id == current_user.company_id)
+        .all()
+    )
 
 
 @app.post("/api/remises", response_model=schemas.RemiseOut, status_code=status.HTTP_201_CREATED)
 def create_remise(
     payload: schemas.RemiseCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    employee = db.query(models.Employee).filter(models.Employee.id == payload.employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    _get_company_employee(db, payload.employee_id, current_user.company_id)
 
     remise = models.Remise(
         id=payload.id or str(uuid.uuid4()),
+        company_id=current_user.company_id,
         employee_id=payload.employee_id,
         type=payload.type,
         motif=payload.motif,
@@ -799,9 +1094,16 @@ def create_remise(
 def delete_remise(
     remise_id: str,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    remise = db.query(models.Remise).filter(models.Remise.id == remise_id).first()
+    remise = (
+        db.query(models.Remise)
+        .filter(
+            models.Remise.id == remise_id,
+            models.Remise.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not remise:
         raise HTTPException(status_code=404, detail="Remise introuvable.")
     db.delete(remise)
@@ -816,19 +1118,25 @@ def delete_remise(
 @app.get("/api/reports", response_model=List[schemas.ReportOut])
 def list_reports(
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    return db.query(models.Report).order_by(models.Report.created_at.desc()).all()
+    return (
+        db.query(models.Report)
+        .filter(models.Report.company_id == current_user.company_id)
+        .order_by(models.Report.created_at.desc())
+        .all()
+    )
 
 
 @app.post("/api/reports", response_model=schemas.ReportOut, status_code=status.HTTP_201_CREATED)
 def create_report(
     payload: schemas.ReportCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
     report = models.Report(
         id=payload.id or str(uuid.uuid4()),
+        company_id=current_user.company_id,
         titre=payload.titre.strip(),
         date=payload.date,
         auteur=payload.auteur.strip(),
@@ -844,9 +1152,16 @@ def create_report(
 def delete_report(
     report_id: str,
     db: Session = Depends(get_db),
-    _: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    report = db.query(models.Report).filter(models.Report.id == report_id).first()
+    report = (
+        db.query(models.Report)
+        .filter(
+            models.Report.id == report_id,
+            models.Report.company_id == current_user.company_id,
+        )
+        .first()
+    )
     if not report:
         raise HTTPException(status_code=404, detail="Rapport introuvable.")
     db.delete(report)

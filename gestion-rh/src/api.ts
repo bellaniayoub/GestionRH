@@ -1,4 +1,7 @@
 import type {
+  AdminUser,
+  AdminUserCreatePayload,
+  AdminUserUpdatePayload,
   Attendance,
   AuthResponse,
   AuthUser,
@@ -88,6 +91,23 @@ export const api = {
     request<{ message: string }>("/api/auth/change-password", {
       method: "POST",
       body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
+  // Admin: Company Accounts & Users
+  getAdminUsers: () => request<AdminUser[]>("/api/admin/users"),
+  createAdminUser: (payload: AdminUserCreatePayload) =>
+    request<AdminUser>("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateAdminUser: (userId: string, payload: AdminUserUpdatePayload) =>
+    request<AdminUser>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteAdminUser: (userId: string) =>
+    request<void>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
     }),
 
   // Employees

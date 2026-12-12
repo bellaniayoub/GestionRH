@@ -9,11 +9,22 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.orm import relationship
 from .database import Base
 
 
 def utc_now():
     return datetime.now(timezone.utc)
+
+
+class Company(Base):
+    __tablename__ = "companies"
+
+    id = Column(String(64), primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    users = relationship("User", back_populates="company")
 
 
 class User(Base):
@@ -25,14 +36,36 @@ class User(Base):
     role = Column(String(50), nullable=False, default="Responsable RH")
     password_hash = Column(String(255), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    is_admin = Column(Boolean, nullable=False, default=False)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    company = relationship("Company", back_populates="users")
+
+    @property
+    def company_name(self) -> str:
+        return self.company.name if self.company else ""
 
 
 class Site(Base):
     __tablename__ = "sites"
+    __table_args__ = (
+        UniqueConstraint("company_id", "name", name="uq_site_company_name"),
+    )
 
     id = Column(String(64), primary_key=True, index=True)
-    name = Column(String(255), unique=True, nullable=False, index=True)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(255), nullable=False, index=True)
     client = Column(String(255), nullable=False, default="")
     address = Column(String(500), nullable=False, default="")
     manager = Column(String(255), nullable=False, default="")
@@ -44,6 +77,12 @@ class Employee(Base):
     __tablename__ = "employees"
 
     id = Column(String(64), primary_key=True, index=True)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     name = Column(String(255), nullable=False, index=True)
     poste = Column(String(255), nullable=False, default="")
     site = Column(String(255), nullable=False, default="")
@@ -67,6 +106,12 @@ class Attendance(Base):
     )
 
     id = Column(String(100), primary_key=True, index=True)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     employee_id = Column(
         String(64),
         ForeignKey("employees.id", ondelete="CASCADE"),
@@ -88,6 +133,12 @@ class PlanningEntry(Base):
     )
 
     id = Column(String(100), primary_key=True, index=True)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     employee_id = Column(
         String(64),
         ForeignKey("employees.id", ondelete="CASCADE"),
@@ -104,6 +155,12 @@ class Leave(Base):
     __tablename__ = "conges"
 
     id = Column(String(100), primary_key=True, index=True)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     employee_id = Column(
         String(64),
         ForeignKey("employees.id", ondelete="CASCADE"),
@@ -122,6 +179,12 @@ class Contract(Base):
     __tablename__ = "contrats"
 
     id = Column(String(100), primary_key=True, index=True)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     employee_id = Column(
         String(64),
         ForeignKey("employees.id", ondelete="CASCADE"),
@@ -139,6 +202,12 @@ class Remise(Base):
     __tablename__ = "remises"
 
     id = Column(String(100), primary_key=True, index=True)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     employee_id = Column(
         String(64),
         ForeignKey("employees.id", ondelete="CASCADE"),
@@ -154,6 +223,12 @@ class Report(Base):
     __tablename__ = "rapports"
 
     id = Column(String(100), primary_key=True, index=True)
+    company_id = Column(
+        String(64),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     titre = Column(String(255), nullable=False)
     date = Column(String(20), nullable=False)
     auteur = Column(String(255), nullable=False)

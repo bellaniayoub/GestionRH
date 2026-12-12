@@ -3,6 +3,32 @@ export type AuthUser = {
   username: string;
   fullName: string;
   role: string;
+  isAdmin: boolean;
+  isActive: boolean;
+  companyId: string;
+  companyName: string;
+};
+
+export type AdminUser = AuthUser & {
+  employeeCount: number;
+  siteCount: number;
+};
+
+export type AdminUserCreatePayload = {
+  username: string;
+  fullName: string;
+  companyName: string;
+  password: string;
+  role: string;
+  isAdmin: boolean;
+};
+
+export type AdminUserUpdatePayload = {
+  fullName?: string;
+  companyName?: string;
+  role?: string;
+  isActive?: boolean;
+  password?: string;
 };
 
 export type AuthResponse = {

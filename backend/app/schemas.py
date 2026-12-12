@@ -12,6 +12,32 @@ class UserOut(CamelModel):
     username: str
     full_name: str = Field(..., alias="fullName")
     role: str
+    is_admin: bool = Field(False, alias="isAdmin")
+    is_active: bool = Field(True, alias="isActive")
+    company_id: str = Field(..., alias="companyId")
+    company_name: str = Field("", alias="companyName")
+
+
+class AdminUserOut(UserOut):
+    employee_count: int = Field(0, alias="employeeCount")
+    site_count: int = Field(0, alias="siteCount")
+
+
+class AdminUserCreate(CamelModel):
+    username: str = Field(..., min_length=3, max_length=100)
+    full_name: str = Field(..., alias="fullName", min_length=2, max_length=255)
+    company_name: str = Field(..., alias="companyName", min_length=2, max_length=255)
+    password: str = Field(..., min_length=6, max_length=128)
+    role: str = "Responsable RH"
+    is_admin: bool = Field(False, alias="isAdmin")
+
+
+class AdminUserUpdate(CamelModel):
+    full_name: Optional[str] = Field(None, alias="fullName", min_length=2, max_length=255)
+    company_name: Optional[str] = Field(None, alias="companyName", min_length=2, max_length=255)
+    role: Optional[str] = None
+    is_active: Optional[bool] = Field(None, alias="isActive")
+    password: Optional[str] = Field(None, min_length=6, max_length=128)
 
 
 class LoginRequest(CamelModel):

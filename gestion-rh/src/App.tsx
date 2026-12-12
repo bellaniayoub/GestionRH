@@ -21,6 +21,7 @@ import Planning from "./Planning";
 import Pointage from "./Pointage";
 import Rapports from "./Rapports";
 import Sites from "./Sites";
+import UsersAdmin from "./UsersAdmin";
 import type {
   Attendance,
   AuthUser,
@@ -538,6 +539,7 @@ function App() {
     "Paie",
     "Contrats",
     "Rapports",
+    ...(user.isAdmin ? ["Comptes"] : []),
   ];
 
   const activeCount = employees.filter((e) => e.status === "Actif").length;
@@ -582,7 +584,7 @@ function App() {
               <div className="account-menu-header">
                 <strong>{user.fullName}</strong>
                 <span>
-                  @{user.username} · {user.role}
+                  {user.companyName} · @{user.username}
                 </span>
               </div>
               <button
@@ -720,8 +722,7 @@ function App() {
           <div>
             <h1>{active}</h1>
             <p>
-              Bienvenue, {user.fullName} — Espace de gestion des ressources
-              humaines.
+              {user.companyName} — Bienvenue, {user.fullName}
             </p>
           </div>
           <span className={`today ${dbConnected ? "" : "today-error"}`}>
@@ -914,6 +915,10 @@ function App() {
             onSaveReport={saveReport}
             onDeleteReport={deleteReport}
           />
+        )}
+
+        {active === "Comptes" && user.isAdmin && (
+          <UsersAdmin currentUserId={user.id} />
         )}
       </main>
     </div>

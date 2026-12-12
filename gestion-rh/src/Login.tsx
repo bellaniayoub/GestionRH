@@ -93,11 +93,6 @@ export default function Login({ onSuccess }: Props) {
             {submitting ? "Connexion..." : "Se connecter"}
           </button>
         </form>
-
-        <div className="auth-hint">
-          Compte administrateur par défaut : <strong>admin</strong> /{" "}
-          <strong>admin123</strong>
-        </div>
       </div>
     </div>
   );
