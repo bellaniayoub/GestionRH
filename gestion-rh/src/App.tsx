@@ -557,7 +557,6 @@ function App() {
     ...(user.isAdmin ? ["Comptes"] : []),
   ];
 
-  const activeCount = employees.filter((e) => e.status === "Actif").length;
   const leaveEmployeeIds = new Set<string>([
     ...employees.filter((e) => e.status === "Congé").map((e) => e.id),
     ...leaves
@@ -569,6 +568,14 @@ function App() {
       )
       .map((l) => l.employeeId),
   ]);
+  const getDisplayStatus = (employee: Employee) => {
+    if (employee.status === "Sorti") return "Sorti";
+    if (leaveEmployeeIds.has(employee.id)) return "Congé";
+    return employee.status;
+  };
+  const activeCount = employees.filter(
+    (e) => getDisplayStatus(e) === "Actif"
+  ).length;
   const leaveCount = leaveEmployeeIds.size;
 
   const printPageCss =
@@ -832,29 +839,32 @@ function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {employees.map((e) => (
-                      <tr key={e.id}>
-                        <td>{e.id.slice(0, 8)}</td>
-                        <td>
-                          <strong>{e.name}</strong>
-                        </td>
-                        <td>{e.poste}</td>
-                        <td>{e.site || "—"}</td>
-                        <td>
-                          <span
-                            className={`status-badge ${
-                              e.status === "Sorti"
-                                ? "status-sorti"
-                                : e.status === "Actif"
-                                ? "status-actif"
-                                : "status-other"
-                            }`}
-                          >
-                            {e.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                    {employees.map((e) => {
+                      const displayStatus = getDisplayStatus(e);
+                      return (
+                        <tr key={e.id}>
+                          <td>{e.id.slice(0, 8)}</td>
+                          <td>
+                            <strong>{e.name}</strong>
+                          </td>
+                          <td>{e.poste}</td>
+                          <td>{e.site || "—"}</td>
+                          <td>
+                            <span
+                              className={`status-badge ${
+                                displayStatus === "Sorti"
+                                  ? "status-sorti"
+                                  : displayStatus === "Actif"
+                                  ? "status-actif"
+                                  : "status-other"
+                              }`}
+                            >
+                              {displayStatus}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -866,6 +876,7 @@ function App() {
           <Employees
             employees={employees}
             sites={sites}
+            leaves={leaves}
             onAdd={addEmployee}
             onUpdate={updateEmployee}
             onDelete={deleteEmployee}

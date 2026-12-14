@@ -25,7 +25,7 @@ export default function Paie({
   const [montant, setMontant] = useState("");
 
   const employeesActive = employees.filter(
-    (employee) => employee.status === "Actif"
+    (employee) => employee.status === "Actif" || employee.status === "Congé"
   );
 
   const payroll = employeesActive.map((employee) => {

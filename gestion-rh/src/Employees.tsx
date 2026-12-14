@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
-import type { Employee, Site } from "./types";
+import type { Employee, Leave, Site } from "./types";
 
 type EmployeesProps = {
   employees: Employee[];
   sites: Site[];
+  leaves: Leave[];
   onAdd: (employee: Employee) => Promise<void> | void;
   onUpdate: (employee: Employee) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
@@ -27,10 +28,12 @@ const emptyEmployee: Employee = {
 export default function Employees({
   employees,
   sites,
+  leaves,
   onAdd,
   onUpdate,
   onDelete,
 }: EmployeesProps) {
+  const [todayStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -41,6 +44,19 @@ export default function Employees({
   const [showSortie, setShowSortie] = useState<Employee | null>(null);
   const [dateSortie, setDateSortie] = useState("");
   const [motifSortie, setMotifSortie] = useState("");
+
+  function getDisplayStatus(employee: Employee) {
+    if (employee.status === "Sorti") return "Sorti";
+    const onLeaveToday = leaves.some(
+      (leave) =>
+        leave.employeeId === employee.id &&
+        leave.status === "Accepté" &&
+        leave.dateDebut <= todayStr &&
+        leave.dateFin >= todayStr
+    );
+    if (onLeaveToday) return "Congé";
+    return employee.status;
+  }
 
   const filteredEmployees = employees.filter((employee) => {
     const value = search.toLowerCase();
@@ -450,7 +466,7 @@ export default function Employees({
 
             <div>
               <strong>Statut</strong>
-              <span>{selected.status}</span>
+              <span>{getDisplayStatus(selected)}</span>
             </div>
 
             <div>
@@ -498,32 +514,34 @@ export default function Employees({
             </thead>
 
             <tbody>
-              {filteredEmployees.map((employee) => (
-                <tr key={employee.id}>
-                  <td>{employee.id.slice(0, 8)}</td>
+              {filteredEmployees.map((employee) => {
+                const displayStatus = getDisplayStatus(employee);
+                return (
+                  <tr key={employee.id}>
+                    <td>{employee.id.slice(0, 8)}</td>
 
-                  <td>
-                    <strong>{employee.name}</strong>
-                    <small>{employee.telephone}</small>
-                  </td>
+                    <td>
+                      <strong>{employee.name}</strong>
+                      <small>{employee.telephone}</small>
+                    </td>
 
-                  <td>{employee.poste}</td>
+                    <td>{employee.poste}</td>
 
-                  <td>{employee.site || "—"}</td>
+                    <td>{employee.site || "—"}</td>
 
-                  <td>
-                    <span
-                      className={`status-badge ${
-                        employee.status === "Sorti"
-                          ? "status-sorti"
-                          : employee.status === "Actif"
-                          ? "status-actif"
-                          : "status-other"
-                      }`}
-                    >
-                      {employee.status}
-                    </span>
-                  </td>
+                    <td>
+                      <span
+                        className={`status-badge ${
+                          displayStatus === "Sorti"
+                            ? "status-sorti"
+                            : displayStatus === "Actif"
+                            ? "status-actif"
+                            : "status-other"
+                        }`}
+                      >
+                        {displayStatus}
+                      </span>
+                    </td>
 
                   <td>
                     <div className="employee-actions">
@@ -559,7 +577,8 @@ export default function Employees({
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
 
               {filteredEmployees.length === 0 && (
                 <tr>
