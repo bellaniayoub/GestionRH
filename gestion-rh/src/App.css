@@ -999,7 +999,7 @@ tbody tr:hover {
 
 .attendance-stats {
   margin: 20px 0;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .attendance-stats .stat-card h2 {
@@ -1141,7 +1141,7 @@ tbody tr:hover {
 
 @media (max-width: 750px) {
   .attendance-stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 
@@ -1160,6 +1160,8 @@ tbody tr:hover {
     left: 0;
     top: 0;
     width: 100%;
+    padding: 0;
+    margin: 0;
     border: none;
     box-shadow: none;
   }
@@ -1174,17 +1176,15 @@ tbody tr:hover {
 
   .pointage-matrix table {
     width: 100%;
-    font-size: 8px;
+    font-size: 7.5px;
+    table-layout: auto;
   }
 
   .pointage-matrix th,
   .pointage-matrix td {
-    padding: 3px;
-  }
-
-  @page {
-    size: landscape;
-    margin: 8mm;
+    padding: 2.5px 2px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }
 
@@ -1560,11 +1560,6 @@ tbody tr:hover {
 }
 
 @media print {
-  @page {
-    size: landscape;
-    margin: 10mm;
-  }
-
   body * {
     visibility: hidden !important;
   }
@@ -1916,11 +1911,6 @@ tbody tr:hover {
   .contrats-print-table tfoot th {
     font-weight: bold;
   }
-
-  @page {
-    size: A4 landscape;
-    margin: 12mm;
-  }
 }
 
 @media (max-width: 900px) {
@@ -2207,11 +2197,6 @@ tbody tr:hover {
   .rapport-signature {
     margin-top: 50px;
     page-break-inside: avoid;
-  }
-
-  @page {
-    size: A4;
-    margin: 12mm;
   }
 }
 

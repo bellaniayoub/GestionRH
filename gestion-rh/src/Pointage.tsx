@@ -1,11 +1,12 @@
 import { useState } from "react";
-import type { Attendance, Employee } from "./types";
+import type { Attendance, Employee, Leave } from "./types";
 
 export type { Attendance };
 
 type Props = {
   employees: Employee[];
   records: Attendance[];
+  leaves: Leave[];
   onSave: (record: Attendance) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
 };
@@ -36,7 +37,8 @@ function getCode(status?: Attendance["status"]) {
 function getEmployeeDateError(
   employee: Employee,
   date: string,
-  status: Attendance["status"]
+  status: Attendance["status"],
+  onLeave: boolean
 ) {
   if (employee.dateEmbauche && date < employee.dateEmbauche) {
     return `Impossible : ${employee.name} n'a pas encore commencé son travail. Date d'embauche : ${employee.dateEmbauche}`;
@@ -59,17 +61,29 @@ function getEmployeeDateError(
     return "Un employé sorti ne peut pas être déclaré présent après sa date de sortie.";
   }
 
+  if (onLeave && status !== "Congé") {
+    return `Impossible : ${employee.name} est en congé accepté le ${date}.`;
+  }
+
+  if (
+    employee.status === "Congé" &&
+    (status === "Présent" || status === "Absent")
+  ) {
+    return `Impossible : ${employee.name} a le statut Congé.`;
+  }
+
   return "";
 }
 
 export default function Pointage({
   employees,
   records,
+  leaves,
   onSave,
   onDelete,
 }: Props) {
-  const [month, setMonth] = useState(getToday().slice(0, 7));
-  const [selectedDate, setSelectedDate] = useState(getToday());
+  const [month, setMonth] = useState(() => getToday().slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState(() => getToday());
   const [search, setSearch] = useState("");
   const [editEmployee, setEditEmployee] = useState<string | null>(null);
 
@@ -105,12 +119,35 @@ export default function Pointage({
     );
   }
 
+  function isOnAcceptedLeave(employeeId: string, date: string) {
+    return leaves.some(
+      (leave) =>
+        leave.employeeId === employeeId &&
+        leave.status === "Accepté" &&
+        leave.dateDebut <= date &&
+        leave.dateFin >= date
+    );
+  }
+
+  function getEffectiveStatus(
+    employee: Employee,
+    date: string
+  ): Attendance["status"] | undefined {
+    const record = findRecord(employee.id, date);
+    if (record) return record.status;
+    if (isOnAcceptedLeave(employee.id, date) || employee.status === "Congé") {
+      return "Congé";
+    }
+    return undefined;
+  }
+
   async function saveStatus(
     employee: Employee,
     date: string,
     status: Attendance["status"]
   ) {
-    const error = getEmployeeDateError(employee, date, status);
+    const onLeave = isOnAcceptedLeave(employee.id, date);
+    const error = getEmployeeDateError(employee, date, status, onLeave);
 
     if (error) {
       alert(error);
@@ -136,13 +173,22 @@ export default function Pointage({
   }
 
   async function removeStatus(employee: Employee, date: string) {
+    if (isOnAcceptedLeave(employee.id, date)) {
+      alert(
+        `${employee.name} a un congé accepté le ${date}. Gérez-le depuis le module Congés.`
+      );
+      return;
+    }
+
     const oldRecord = findRecord(employee.id, date);
 
     if (oldRecord) {
       try {
         await onDelete(oldRecord.id);
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Erreur lors de la suppression.");
+        alert(
+          err instanceof Error ? err.message : "Erreur lors de la suppression."
+        );
       }
     }
   }
@@ -155,34 +201,61 @@ export default function Pointage({
 
     if (
       !window.confirm(
-        `Marquer les employés éligibles comme présents le ${selectedDate} ?`
+        `Pointer les employés actifs comme présents (et ceux en congé avec C) le ${selectedDate} ?`
       )
     ) {
       return;
     }
 
     try {
-      const eligible = activeEmployees.filter(
-        (employee) => !getEmployeeDateError(employee, selectedDate, "Présent")
-      );
-      await Promise.all(
-        eligible.map((employee) => {
+      const tasks: Promise<void>[] = [];
+
+      activeEmployees.forEach((employee) => {
+        const onLeave =
+          isOnAcceptedLeave(employee.id, selectedDate) ||
+          employee.status === "Congé";
+        const targetStatus: Attendance["status"] = onLeave
+          ? "Congé"
+          : "Présent";
+        const error = getEmployeeDateError(
+          employee,
+          selectedDate,
+          targetStatus,
+          isOnAcceptedLeave(employee.id, selectedDate)
+        );
+
+        if (!error) {
           const oldRecord = findRecord(employee.id, selectedDate);
-          return onSave({
-            id: oldRecord?.id ?? `PTR-${employee.id}-${selectedDate}-${Date.now()}`,
-            employeeId: employee.id,
-            date: selectedDate,
-            status: "Présent",
-            entryTime: oldRecord?.entryTime ?? "",
-            exitTime: oldRecord?.exitTime ?? "",
-            overtime: oldRecord?.overtime ?? 0,
-            note: oldRecord?.note ?? "",
-          });
-        })
-      );
+          tasks.push(
+            Promise.resolve(
+              onSave({
+                id:
+                  oldRecord?.id ??
+                  `PTR-${employee.id}-${selectedDate}-${Date.now()}`,
+                employeeId: employee.id,
+                date: selectedDate,
+                status: targetStatus,
+                entryTime: oldRecord?.entryTime ?? "",
+                exitTime: oldRecord?.exitTime ?? "",
+                overtime: oldRecord?.overtime ?? 0,
+                note:
+                  targetStatus === "Congé"
+                    ? oldRecord?.note || "Congé"
+                    : oldRecord?.note ?? "",
+              })
+            )
+          );
+        }
+      });
+
+      await Promise.all(tasks);
       alert("Pointage collectif terminé.");
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erreur lors du pointage collectif.");
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Erreur lors du pointage collectif."
+      );
     }
   }
 
@@ -200,6 +273,10 @@ export default function Pointage({
 
   const totalRest = monthRecords.filter(
     (record) => record.status === "Repos"
+  ).length;
+
+  const totalLeave = monthRecords.filter(
+    (record) => record.status === "Congé"
   ).length;
 
   return (
@@ -231,6 +308,11 @@ export default function Pointage({
         <div className="stat-card">
           <span>Repos</span>
           <h2>{totalRest}</h2>
+        </div>
+
+        <div className="stat-card">
+          <span>Congés</span>
+          <h2>{totalLeave}</h2>
         </div>
       </section>
 
@@ -313,24 +395,24 @@ export default function Pointage({
 
                 {days.map((day) => {
                   const date = getDate(day);
-                  const record = findRecord(employee.id, date);
+                  const effectiveStatus = getEffectiveStatus(employee, date);
 
                   return (
                     <td
                       key={day}
                       className={`matrix-cell ${
-                        record?.status === "Présent"
+                        effectiveStatus === "Présent"
                           ? "cell-present"
-                          : record?.status === "Absent"
+                          : effectiveStatus === "Absent"
                           ? "cell-absent"
-                          : record?.status === "Repos"
+                          : effectiveStatus === "Repos"
                           ? "cell-rest"
-                          : record?.status === "Congé"
+                          : effectiveStatus === "Congé"
                           ? "cell-leave"
                           : ""
                       }`}
                     >
-                      {getCode(record?.status)}
+                      {getCode(effectiveStatus)}
                     </td>
                   );
                 })}
@@ -373,8 +455,12 @@ export default function Pointage({
                         Statut
                         <select
                           value={
-                            findRecord(employee.id, selectedDate)?.status ?? ""
+                            getEffectiveStatus(employee, selectedDate) ?? ""
                           }
+                          disabled={isOnAcceptedLeave(
+                            employee.id,
+                            selectedDate
+                          )}
                           onChange={(event) => {
                             const value = event.target.value;
 

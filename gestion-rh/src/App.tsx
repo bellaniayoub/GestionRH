@@ -47,6 +47,7 @@ function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
 
+  const [todayStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [active, setActive] = useState("Dashboard");
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -418,10 +419,22 @@ function App() {
     }
   }
 
+  async function syncEmployeesAndAttendance() {
+    const [empData, attData] = await Promise.all([
+      api.getEmployees(),
+      api.getAttendance(),
+    ]);
+    setEmployees(empData);
+    setAttendance(attData);
+  }
+
   async function addLeave(leave: Leave) {
     try {
       const created = await api.createLeave(leave);
       setLeaves((prev) => [created, ...prev]);
+      if (created.status === "Accepté") {
+        await syncEmployeesAndAttendance();
+      }
     } catch (err) {
       handleApiError(err);
     }
@@ -434,6 +447,9 @@ function App() {
     try {
       const saved = await api.updateLeave(id, patch);
       setLeaves((prev) => prev.map((l) => (l.id === saved.id ? saved : l)));
+      if (patch.status !== undefined) {
+        await syncEmployeesAndAttendance();
+      }
     } catch (err) {
       handleApiError(err);
     }
@@ -441,8 +457,12 @@ function App() {
 
   async function deleteLeave(id: string) {
     try {
+      const target = leaves.find((l) => l.id === id);
       await api.deleteLeave(id);
       setLeaves((prev) => prev.filter((l) => l.id !== id));
+      if (target?.status === "Accepté") {
+        await syncEmployeesAndAttendance();
+      }
     } catch (err) {
       handleApiError(err);
     }
@@ -538,10 +558,27 @@ function App() {
   ];
 
   const activeCount = employees.filter((e) => e.status === "Actif").length;
-  const leaveCount = employees.filter((e) => e.status === "Congé").length;
+  const leaveEmployeeIds = new Set<string>([
+    ...employees.filter((e) => e.status === "Congé").map((e) => e.id),
+    ...leaves
+      .filter(
+        (l) =>
+          l.status === "Accepté" &&
+          l.dateDebut <= todayStr &&
+          l.dateFin >= todayStr
+      )
+      .map((l) => l.employeeId),
+  ]);
+  const leaveCount = leaveEmployeeIds.size;
+
+  const printPageCss =
+    active === "Rapports"
+      ? "@media print { @page { size: A4 portrait; margin: 12mm; } }"
+      : "@media print { @page { size: A4 landscape; margin: 8mm; } }";
 
   return (
     <div className="app">
+      <style>{printPageCss}</style>
       <aside className="sidebar no-print">
         <h2>
           RH<span>Manager</span>
@@ -849,6 +886,7 @@ function App() {
           <Pointage
             employees={employees}
             records={attendance}
+            leaves={leaves}
             onSave={saveAttendance}
             onDelete={deleteAttendance}
           />

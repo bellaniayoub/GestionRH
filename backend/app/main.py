@@ -2,6 +2,7 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import date as dt_date, timedelta
 from typing import List
 
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -22,12 +23,120 @@ from .migrations import run_schema_migrations
 from .seed import seed_initial_data
 
 
+def _iter_leave_dates(date_debut: str, date_fin: str) -> List[str]:
+    """Return inclusive YYYY-MM-DD dates for a leave range (capped at 366 days)."""
+    try:
+        start = dt_date.fromisoformat(date_debut)
+        end = dt_date.fromisoformat(date_fin)
+    except ValueError:
+        return []
+    if end < start:
+        return []
+    days = min((end - start).days + 1, 366)
+    return [(start + timedelta(days=offset)).isoformat() for offset in range(days)]
+
+
+def _sync_employee_leaves(
+    db: Session,
+    company_id: str,
+    employee_id: str,
+    *,
+    restore_if_no_leave: bool = False,
+) -> None:
+    """Sync accepted leaves for an employee into pointages ('Congé') and employee status."""
+    accepted = (
+        db.query(models.Leave)
+        .filter(
+            models.Leave.company_id == company_id,
+            models.Leave.employee_id == employee_id,
+            models.Leave.status == "Accepté",
+        )
+        .all()
+    )
+
+    leave_dates: dict[str, str] = {}
+    for lv in accepted:
+        note_label = f"Congé : {lv.type}" if lv.type else "Congé accepté"
+        for day_str in _iter_leave_dates(lv.date_debut, lv.date_fin):
+            leave_dates[day_str] = note_label
+
+    existing_records = (
+        db.query(models.Attendance)
+        .filter(
+            models.Attendance.company_id == company_id,
+            models.Attendance.employee_id == employee_id,
+        )
+        .all()
+    )
+    existing_by_date = {rec.date: rec for rec in existing_records}
+
+    for day_str, note_label in leave_dates.items():
+        rec = existing_by_date.get(day_str)
+        if rec:
+            rec.status = "Congé"
+            rec.entry_time = ""
+            rec.exit_time = ""
+            rec.overtime = 0
+            rec.note = note_label
+        else:
+            db.add(
+                models.Attendance(
+                    id=f"CNG-{employee_id}-{day_str}-{uuid.uuid4().hex[:6]}",
+                    company_id=company_id,
+                    employee_id=employee_id,
+                    date=day_str,
+                    status="Congé",
+                    entry_time="",
+                    exit_time="",
+                    overtime=0,
+                    note=note_label,
+                )
+            )
+
+    for rec in existing_records:
+        if (
+            rec.status == "Congé"
+            and rec.date not in leave_dates
+            and (rec.note.startswith("Congé") or rec.id.startswith("CNG-"))
+        ):
+            db.delete(rec)
+
+    employee = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.company_id == company_id,
+            models.Employee.id == employee_id,
+        )
+        .first()
+    )
+    if employee and employee.status != "Sorti":
+        today_str = dt_date.today().isoformat()
+        if today_str in leave_dates:
+            employee.status = "Congé"
+        elif restore_if_no_leave and employee.status == "Congé":
+            employee.status = "Actif"
+
+
+def _sync_all_accepted_leaves(db: Session) -> None:
+    """Backfill pointages and active status for any existing accepted leaves."""
+    pairs = (
+        db.query(models.Leave.company_id, models.Leave.employee_id)
+        .filter(models.Leave.status == "Accepté")
+        .distinct()
+        .all()
+    )
+    for company_id, employee_id in pairs:
+        _sync_employee_leaves(db, company_id, employee_id, restore_if_no_leave=False)
+    db.commit()
+
+
 def init_db() -> None:
     run_schema_migrations()
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         seed_initial_data(db)
+        _sync_all_accepted_leaves(db)
     finally:
         db.close()
 
@@ -557,7 +666,29 @@ def upsert_attendance(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    _get_company_employee(db, payload.employee_id, current_user.company_id)
+    employee = _get_company_employee(db, payload.employee_id, current_user.company_id)
+
+    on_accepted_leave = (
+        db.query(models.Leave)
+        .filter(
+            models.Leave.company_id == current_user.company_id,
+            models.Leave.employee_id == payload.employee_id,
+            models.Leave.status == "Accepté",
+            models.Leave.date_debut <= payload.date,
+            models.Leave.date_fin >= payload.date,
+        )
+        .first()
+    )
+    if on_accepted_leave and payload.status != "Congé":
+        raise HTTPException(
+            status_code=400,
+            detail=f"{employee.name} est en congé accepté du {on_accepted_leave.date_debut} au {on_accepted_leave.date_fin}.",
+        )
+    if employee.status == "Congé" and payload.status in ("Présent", "Absent"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{employee.name} a le statut Congé.",
+        )
 
     existing = (
         db.query(models.Attendance)
@@ -783,38 +914,11 @@ def validate_planning(
         .all()
     )
 
-    for leave in accepted_leaves:
-        existing = (
-            db.query(models.Attendance)
-            .filter(
-                models.Attendance.company_id == current_user.company_id,
-                models.Attendance.employee_id == leave.employee_id,
-                models.Attendance.date == date,
-            )
-            .first()
-        )
-        if existing:
-            existing.status = "Congé"
-            existing.entry_time = ""
-            existing.exit_time = ""
-            existing.overtime = 0
-            existing.note = "Congé accepté"
-        else:
-            db.add(
-                models.Attendance(
-                    id=str(uuid.uuid4()),
-                    company_id=current_user.company_id,
-                    employee_id=leave.employee_id,
-                    date=date,
-                    status="Congé",
-                    entry_time="",
-                    exit_time="",
-                    overtime=0,
-                    note="Congé accepté",
-                )
-            )
+    accepted_leave_emp_ids = {leave.employee_id for leave in accepted_leaves}
 
     for entry in day_entries:
+        if entry.employee_id in accepted_leave_emp_ids:
+            continue
         att_status = "Présent" if entry.status == "Travail" else "Repos"
         existing = (
             db.query(models.Attendance)
@@ -840,6 +944,38 @@ def validate_planning(
                     exit_time="",
                     overtime=0,
                     note=entry.observation,
+                )
+            )
+
+    for leave in accepted_leaves:
+        note_label = f"Congé : {leave.type}" if leave.type else "Congé accepté"
+        existing = (
+            db.query(models.Attendance)
+            .filter(
+                models.Attendance.company_id == current_user.company_id,
+                models.Attendance.employee_id == leave.employee_id,
+                models.Attendance.date == date,
+            )
+            .first()
+        )
+        if existing:
+            existing.status = "Congé"
+            existing.entry_time = ""
+            existing.exit_time = ""
+            existing.overtime = 0
+            existing.note = note_label
+        else:
+            db.add(
+                models.Attendance(
+                    id=str(uuid.uuid4()),
+                    company_id=current_user.company_id,
+                    employee_id=leave.employee_id,
+                    date=date,
+                    status="Congé",
+                    entry_time="",
+                    exit_time="",
+                    overtime=0,
+                    note=note_label,
                 )
             )
 
@@ -895,6 +1031,14 @@ def create_leave(
         commentaire=payload.commentaire,
     )
     db.add(leave)
+    db.flush()
+    if leave.status == "Accepté":
+        _sync_employee_leaves(
+            db,
+            current_user.company_id,
+            leave.employee_id,
+            restore_if_no_leave=False,
+        )
     db.commit()
     db.refresh(leave)
     return leave
@@ -918,10 +1062,21 @@ def update_leave(
     if not leave:
         raise HTTPException(status_code=404, detail="Demande de congé introuvable.")
 
+    previous_status = leave.status
     if payload.status is not None:
         leave.status = payload.status
     if payload.commentaire is not None:
         leave.commentaire = payload.commentaire
+
+    db.flush()
+
+    if payload.status is not None and payload.status != previous_status:
+        _sync_employee_leaves(
+            db,
+            current_user.company_id,
+            leave.employee_id,
+            restore_if_no_leave=(previous_status == "Accepté"),
+        )
 
     db.commit()
     db.refresh(leave)
@@ -944,7 +1099,17 @@ def delete_leave(
     )
     if not leave:
         raise HTTPException(status_code=404, detail="Demande de congé introuvable.")
+    employee_id = leave.employee_id
+    was_accepted = leave.status == "Accepté"
     db.delete(leave)
+    db.flush()
+    if was_accepted:
+        _sync_employee_leaves(
+            db,
+            current_user.company_id,
+            employee_id,
+            restore_if_no_leave=True,
+        )
     db.commit()
 
 
