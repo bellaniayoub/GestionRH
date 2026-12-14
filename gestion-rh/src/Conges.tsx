@@ -239,21 +239,25 @@ export default function Conges({
                   </td>
                   <td>
                     <div className="action-buttons">
-                      <button
-                        type="button"
-                        className="accept-button"
-                        onClick={() => void updateStatus(leave, "Accepté")}
-                      >
-                        Accepter
-                      </button>
+                      {leave.status === "En attente" && (
+                        <>
+                          <button
+                            type="button"
+                            className="accept-button"
+                            onClick={() => void updateStatus(leave, "Accepté")}
+                          >
+                            Accepter
+                          </button>
 
-                      <button
-                        type="button"
-                        className="reject-button"
-                        onClick={() => void updateStatus(leave, "Refusé")}
-                      >
-                        Refuser
-                      </button>
+                          <button
+                            type="button"
+                            className="reject-button"
+                            onClick={() => void updateStatus(leave, "Refusé")}
+                          >
+                            Refuser
+                          </button>
+                        </>
+                      )}
 
                       <button
                         type="button"
