@@ -146,7 +146,7 @@ export default function Paie({
 
   return (
     <section className="panel paie-panel">
-      <div className="paie-screen">
+      <div className="paie-screen no-print">
         <h2>Gestion de la Paie</h2>
 
         <label>

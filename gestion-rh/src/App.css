@@ -1146,28 +1146,30 @@ tbody tr:hover {
 }
 
 @media print {
-  body * {
-    visibility: hidden;
+  body,
+  .app,
+  .main {
+    background: #ffffff !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    display: block !important;
   }
 
-  .pointage-page,
-  .pointage-page * {
-    visibility: visible;
-  }
-
-  .pointage-page {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    padding: 0;
-    margin: 0;
-    border: none;
-    box-shadow: none;
+  .panel {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
 
   .no-print {
     display: none !important;
+  }
+
+  .pointage-page {
+    width: 100%;
   }
 
   .pointage-matrix {
@@ -1560,20 +1562,8 @@ tbody tr:hover {
 }
 
 @media print {
-  body * {
-    visibility: hidden !important;
-  }
-
-  .paie-print-area,
-  .paie-print-area * {
-    visibility: visible !important;
-  }
-
   .paie-print-area {
     display: block !important;
-    position: absolute;
-    left: 0;
-    top: 0;
     width: 100%;
     color: #111;
     background: #ffffff;
@@ -1842,19 +1832,7 @@ tbody tr:hover {
 }
 
 @media print {
-  body * {
-    visibility: hidden;
-  }
-
-  .contrats-panel,
-  .contrats-panel * {
-    visibility: visible;
-  }
-
   .contrats-panel {
-    position: absolute;
-    left: 0;
-    top: 0;
     width: 100%;
     padding: 0;
     margin: 0;
@@ -2163,23 +2141,11 @@ tbody tr:hover {
 }
 
 @media print {
-  body * {
-    visibility: hidden;
-  }
-
-  .rapport-document,
-  .rapport-document * {
-    visibility: visible;
-  }
-
   .rapport-document {
-    position: absolute;
-    top: 0;
-    left: 0;
     width: 100%;
     min-height: 0;
     margin: 0;
-    padding: 15mm;
+    padding: 10mm;
     border: none;
     box-shadow: none;
     box-sizing: border-box;
