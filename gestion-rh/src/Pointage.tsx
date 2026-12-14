@@ -65,13 +65,6 @@ function getEmployeeDateError(
     return `Impossible : ${employee.name} est en congé accepté le ${date}.`;
   }
 
-  if (
-    employee.status === "Congé" &&
-    (status === "Présent" || status === "Absent")
-  ) {
-    return `Impossible : ${employee.name} a le statut Congé.`;
-  }
-
   return "";
 }
 
@@ -135,7 +128,7 @@ export default function Pointage({
   ): Attendance["status"] | undefined {
     const record = findRecord(employee.id, date);
     if (record) return record.status;
-    if (isOnAcceptedLeave(employee.id, date) || employee.status === "Congé") {
+    if (isOnAcceptedLeave(employee.id, date)) {
       return "Congé";
     }
     return undefined;
@@ -211,9 +204,7 @@ export default function Pointage({
       const tasks: Promise<void>[] = [];
 
       activeEmployees.forEach((employee) => {
-        const onLeave =
-          isOnAcceptedLeave(employee.id, selectedDate) ||
-          employee.status === "Congé";
+        const onLeave = isOnAcceptedLeave(employee.id, selectedDate);
         const targetStatus: Attendance["status"] = onLeave
           ? "Congé"
           : "Présent";
@@ -221,7 +212,7 @@ export default function Pointage({
           employee,
           selectedDate,
           targetStatus,
-          isOnAcceptedLeave(employee.id, selectedDate)
+          onLeave
         );
 
         if (!error) {

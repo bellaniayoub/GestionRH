@@ -40,10 +40,8 @@ def _sync_employee_leaves(
     db: Session,
     company_id: str,
     employee_id: str,
-    *,
-    restore_if_no_leave: bool = False,
 ) -> None:
-    """Sync accepted leaves for an employee into pointages ('Congé') and employee status."""
+    """Sync accepted leaves for an employee into pointages ('Congé') strictly for leave dates."""
     accepted = (
         db.query(models.Leave)
         .filter(
@@ -101,24 +99,9 @@ def _sync_employee_leaves(
         ):
             db.delete(rec)
 
-    employee = (
-        db.query(models.Employee)
-        .filter(
-            models.Employee.company_id == company_id,
-            models.Employee.id == employee_id,
-        )
-        .first()
-    )
-    if employee and employee.status != "Sorti":
-        today_str = dt_date.today().isoformat()
-        if today_str in leave_dates:
-            employee.status = "Congé"
-        elif restore_if_no_leave and employee.status == "Congé":
-            employee.status = "Actif"
-
 
 def _sync_all_accepted_leaves(db: Session) -> None:
-    """Backfill pointages and active status for any existing accepted leaves."""
+    """Backfill pointages for any existing accepted leaves."""
     pairs = (
         db.query(models.Leave.company_id, models.Leave.employee_id)
         .filter(models.Leave.status == "Accepté")
@@ -126,7 +109,7 @@ def _sync_all_accepted_leaves(db: Session) -> None:
         .all()
     )
     for company_id, employee_id in pairs:
-        _sync_employee_leaves(db, company_id, employee_id, restore_if_no_leave=False)
+        _sync_employee_leaves(db, company_id, employee_id)
     db.commit()
 
 
@@ -684,11 +667,6 @@ def upsert_attendance(
             status_code=400,
             detail=f"{employee.name} est en congé accepté du {on_accepted_leave.date_debut} au {on_accepted_leave.date_fin}.",
         )
-    if employee.status == "Congé" and payload.status in ("Présent", "Absent"):
-        raise HTTPException(
-            status_code=400,
-            detail=f"{employee.name} a le statut Congé.",
-        )
 
     existing = (
         db.query(models.Attendance)
@@ -1037,7 +1015,6 @@ def create_leave(
             db,
             current_user.company_id,
             leave.employee_id,
-            restore_if_no_leave=False,
         )
     db.commit()
     db.refresh(leave)
@@ -1075,7 +1052,6 @@ def update_leave(
             db,
             current_user.company_id,
             leave.employee_id,
-            restore_if_no_leave=(previous_status == "Accepté"),
         )
 
     db.commit()
@@ -1108,7 +1084,6 @@ def delete_leave(
             db,
             current_user.company_id,
             employee_id,
-            restore_if_no_leave=True,
         )
     db.commit()
 
