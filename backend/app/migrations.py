@@ -96,6 +96,15 @@ def run_schema_migrations() -> None:
                     )
                 )
 
+        if "employees" in existing_tables:
+            emp_cols = {col["name"] for col in inspector.get_columns("employees")}
+            if "date_fin_contrat" not in emp_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE employees ADD COLUMN date_fin_contrat VARCHAR(20) NOT NULL DEFAULT ''"
+                    )
+                )
+
         if "sites" in existing_tables and dialect == "postgresql":
             # Replace global sites_name_key unique constraint with per-company constraint
             conn.execute(

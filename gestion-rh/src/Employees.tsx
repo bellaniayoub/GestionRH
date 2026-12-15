@@ -22,6 +22,7 @@ const emptyEmployee: Employee = {
   dateEmbauche: "",
   salaire: 0,
   contrat: "Sans contrat",
+  dateFinContrat: "",
   adresse: "",
   observations: "",
 };
@@ -65,14 +66,21 @@ export default function Employees({
     className: string;
   } | null {
     const empContracts = contracts.filter((c) => c.employeeId === employee.id);
-    if (empContracts.length === 0) return null;
-
     const active = empContracts.find((c) => c.statut === "En cours");
-    if (active && active.dateFin) {
+    const fallbackEndDate =
+      employee.contrat === "CDD" || employee.contrat === "ANAPEC"
+        ? employee.dateFinContrat || ""
+        : "";
+    const activeEndDate = active?.dateFin || fallbackEndDate;
+
+    if (activeEndDate) {
       const todayMs = new Date(`${todayStr}T00:00:00`).getTime();
-      const endMs = new Date(`${active.dateFin}T00:00:00`).getTime();
+      const endMs = new Date(`${activeEndDate}T00:00:00`).getTime();
       const daysLeft = Math.round((endMs - todayMs) / (1000 * 60 * 60 * 24));
-      if (daysLeft >= 0 && daysLeft <= 30) {
+      if (daysLeft < 0) {
+        return { label: "Contrat expiré", className: "status-sorti" };
+      }
+      if (daysLeft <= 30) {
         return {
           label:
             daysLeft === 0
@@ -108,10 +116,19 @@ export default function Employees({
   });
 
   function changeField(field: keyof Employee, value: string | number) {
-    setForm((previous) => ({
-      ...previous,
-      [field]: value,
-    }));
+    setForm((previous) => {
+      const updated = {
+        ...previous,
+        [field]: value,
+      };
+      if (
+        field === "contrat" &&
+        (value === "CDI" || value === "Sans contrat")
+      ) {
+        updated.dateFinContrat = "";
+      }
+      return updated;
+    });
   }
 
   function startAdd() {
@@ -126,7 +143,10 @@ export default function Employees({
 
   function startEdit(employee: Employee) {
     setEditingId(employee.id);
-    setForm({ ...employee });
+    setForm({
+      ...employee,
+      dateFinContrat: employee.dateFinContrat ?? "",
+    });
     setShowForm(true);
     setSelected(null);
   }
@@ -155,10 +175,31 @@ export default function Employees({
       return;
     }
 
+    const needsEndDate = form.contrat === "CDD" || form.contrat === "ANAPEC";
+    const normalizedEndDate = needsEndDate
+      ? (form.dateFinContrat || "").trim()
+      : "";
+
+    if (needsEndDate && !normalizedEndDate) {
+      alert("La date de fin est obligatoire pour un contrat CDD ou ANAPEC.");
+      return;
+    }
+
+    if (
+      needsEndDate &&
+      normalizedEndDate &&
+      form.dateEmbauche &&
+      normalizedEndDate < form.dateEmbauche
+    ) {
+      alert("La date de fin de contrat ne peut pas précéder la date d'embauche.");
+      return;
+    }
+
     const employeeToSave: Employee = {
       ...form,
       name: form.name.trim(),
       salaire: Number(form.salaire),
+      dateFinContrat: normalizedEndDate,
     };
 
     try {
@@ -360,6 +401,21 @@ export default function Employees({
                 </select>
               </label>
 
+              {(form.contrat === "CDD" || form.contrat === "ANAPEC") && (
+                <label>
+                  Date de fin de contrat *
+                  <input
+                    type="date"
+                    value={form.dateFinContrat || ""}
+                    min={form.dateEmbauche || undefined}
+                    onChange={(e) =>
+                      changeField("dateFinContrat", e.target.value)
+                    }
+                    required
+                  />
+                </label>
+              )}
+
               <label>
                 Statut
                 <select
@@ -500,6 +556,16 @@ export default function Employees({
             <div>
               <strong>Contrat</strong>
               <span>{selected.contrat || "—"}</span>
+            </div>
+
+            <div>
+              <strong>Fin de contrat</strong>
+              <span>
+                {selected.dateFinContrat ||
+                  (selected.contrat === "CDI"
+                    ? "Indéterminée (CDI)"
+                    : "—")}
+              </span>
             </div>
 
             <div>

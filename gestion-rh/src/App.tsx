@@ -283,6 +283,7 @@ function App() {
     try {
       const created = await api.createEmployee(employee);
       setEmployees((prev) => [...prev, created]);
+      setContracts(await api.getContracts());
     } catch (err) {
       handleApiError(err);
     }
@@ -292,6 +293,7 @@ function App() {
     try {
       const saved = await api.updateEmployee(updated);
       setEmployees((prev) => prev.map((e) => (e.id === saved.id ? saved : e)));
+      setContracts(await api.getContracts());
     } catch (err) {
       handleApiError(err);
     }

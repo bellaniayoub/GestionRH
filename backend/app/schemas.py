@@ -88,6 +88,7 @@ class EmployeeBase(CamelModel):
     date_embauche: str = Field("", alias="dateEmbauche")
     salaire: float = Field(0.0, ge=0)
     contrat: str = "Sans contrat"
+    date_fin_contrat: str = Field("", alias="dateFinContrat")
     adresse: str = ""
     observations: str = ""
     date_sortie: Optional[str] = Field(None, alias="dateSortie")

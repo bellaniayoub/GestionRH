@@ -48,6 +48,7 @@ export type Employee = {
   dateEmbauche: string;
   salaire: number;
   contrat: string;
+  dateFinContrat?: string;
   adresse: string;
   observations: string;
   dateSortie?: string;

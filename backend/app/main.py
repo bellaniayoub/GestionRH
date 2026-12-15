@@ -142,6 +142,58 @@ def _sync_employee_contract_field(
 
     active_contract = next((c for c in contracts if c.statut == "En cours"), None)
     employee.contrat = active_contract.type if active_contract else "Sans contrat"
+    employee.date_fin_contrat = active_contract.date_fin if active_contract else ""
+
+
+def _sync_contract_from_employee(db: Session, employee: models.Employee) -> None:
+    """Sync employee's contract fields into the contracts table."""
+    today_str = dt_date.today().isoformat()
+    active_contracts = (
+        db.query(models.Contract)
+        .filter(
+            models.Contract.company_id == employee.company_id,
+            models.Contract.employee_id == employee.id,
+            models.Contract.statut == "En cours",
+        )
+        .order_by(models.Contract.date_debut.desc())
+        .all()
+    )
+
+    if employee.contrat in ("CDI", "CDD", "ANAPEC"):
+        is_expired = (
+            bool(employee.date_fin_contrat)
+            and employee.date_fin_contrat < today_str
+        )
+        target_statut = "Terminé" if is_expired else "En cours"
+
+        if active_contracts:
+            primary = active_contracts[0]
+            primary.type = employee.contrat
+            primary.salaire = employee.salaire
+            if employee.date_embauche:
+                primary.date_debut = employee.date_embauche
+            primary.date_fin = employee.date_fin_contrat
+            primary.statut = target_statut
+        elif employee.date_embauche:
+            db.add(
+                models.Contract(
+                    id=f"CTR-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}",
+                    company_id=employee.company_id,
+                    employee_id=employee.id,
+                    salaire=employee.salaire,
+                    type=employee.contrat,
+                    date_debut=employee.date_embauche,
+                    date_fin=employee.date_fin_contrat,
+                    statut=target_statut,
+                )
+            )
+
+        if is_expired:
+            employee.contrat = "Sans contrat"
+            employee.date_fin_contrat = ""
+    elif employee.contrat == "Sans contrat":
+        for active in active_contracts:
+            active.statut = "Terminé"
 
 
 def _sync_expired_contracts(
@@ -158,17 +210,30 @@ def _sync_expired_contracts(
         query = query.filter(models.Contract.company_id == company_id)
 
     expired = query.all()
-    if not expired:
-        return
-
     affected_pairs: set[tuple[str, str]] = set()
     for contract in expired:
         contract.statut = "Terminé"
         affected_pairs.add((contract.company_id, contract.employee_id))
 
+    emp_query = db.query(models.Employee).filter(
+        models.Employee.contrat.in_(["CDD", "ANAPEC"]),
+        models.Employee.date_fin_contrat != "",
+        models.Employee.date_fin_contrat < today_str,
+    )
+    if company_id is not None:
+        emp_query = emp_query.filter(models.Employee.company_id == company_id)
+
+    expired_emps = emp_query.all()
+    if not expired and not expired_emps:
+        return
+
     db.flush()
     for cid, eid in affected_pairs:
         _sync_employee_contract_field(db, cid, eid)
+    for emp in expired_emps:
+        if (emp.company_id, emp.id) not in affected_pairs:
+            emp.contrat = "Sans contrat"
+            emp.date_fin_contrat = ""
     db.commit()
 
 
@@ -614,12 +679,32 @@ def list_employees(
     )
 
 
+def _validate_employee_contract_dates(
+    contrat: str, date_embauche: str, date_fin_contrat: str
+) -> str:
+    effective_end = "" if contrat in ("CDI", "Sans contrat") else date_fin_contrat
+    if contrat in ("CDD", "ANAPEC") and not effective_end:
+        raise HTTPException(
+            status_code=400,
+            detail="La date de fin de contrat est obligatoire pour un contrat CDD ou ANAPEC.",
+        )
+    if effective_end and date_embauche and effective_end < date_embauche:
+        raise HTTPException(
+            status_code=400,
+            detail="La date de fin de contrat doit être après la date d'embauche.",
+        )
+    return effective_end
+
+
 @app.post("/api/employees", response_model=schemas.EmployeeOut, status_code=status.HTTP_201_CREATED)
 def create_employee(
     payload: schemas.EmployeeCreate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    effective_end = _validate_employee_contract_dates(
+        payload.contrat, payload.date_embauche, payload.date_fin_contrat
+    )
     emp_id = payload.id or str(uuid.uuid4())
     if db.query(models.Employee).filter(models.Employee.id == emp_id).first():
         emp_id = str(uuid.uuid4())
@@ -636,12 +721,15 @@ def create_employee(
         date_embauche=payload.date_embauche,
         salaire=payload.salaire,
         contrat=payload.contrat,
+        date_fin_contrat=effective_end,
         adresse=payload.adresse,
         observations=payload.observations,
         date_sortie=payload.date_sortie,
         motif_sortie=payload.motif_sortie,
     )
     db.add(employee)
+    db.flush()
+    _sync_contract_from_employee(db, employee)
     db.commit()
     db.refresh(employee)
     return employee
@@ -655,6 +743,9 @@ def update_employee(
     current_user: models.User = Depends(get_current_user),
 ):
     employee = _get_company_employee(db, employee_id, current_user.company_id)
+    effective_end = _validate_employee_contract_dates(
+        payload.contrat, payload.date_embauche, payload.date_fin_contrat
+    )
 
     employee.name = payload.name.strip()
     employee.poste = payload.poste
@@ -665,11 +756,14 @@ def update_employee(
     employee.date_embauche = payload.date_embauche
     employee.salaire = payload.salaire
     employee.contrat = payload.contrat
+    employee.date_fin_contrat = effective_end
     employee.adresse = payload.adresse
     employee.observations = payload.observations
     employee.date_sortie = payload.date_sortie
     employee.motif_sortie = payload.motif_sortie
 
+    db.flush()
+    _sync_contract_from_employee(db, employee)
     db.commit()
     db.refresh(employee)
     return employee

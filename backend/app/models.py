@@ -92,6 +92,7 @@ class Employee(Base):
     date_embauche = Column(String(20), nullable=False, default="")
     salaire = Column(Float, nullable=False, default=0.0)
     contrat = Column(String(100), nullable=False, default="Sans contrat")
+    date_fin_contrat = Column(String(20), nullable=False, default="")
     adresse = Column(String(500), nullable=False, default="")
     observations = Column(Text, nullable=False, default="")
     date_sortie = Column(String(20), nullable=True)
