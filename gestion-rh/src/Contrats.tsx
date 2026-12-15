@@ -23,6 +23,7 @@ export default function Contrats({
   onSaveContract,
   onDeleteContract,
 }: Props) {
+  const [todayStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [employeeId, setEmployeeId] = useState("");
   const [salaire, setSalaire] = useState("");
   const [type, setType] = useState<ContractType>("CDI");
@@ -156,6 +157,23 @@ export default function Contrats({
     }, 200);
   };
 
+  const getDaysRemaining = (dateFin: string): number | null => {
+    if (!dateFin) return null;
+    const todayMs = new Date(`${todayStr}T00:00:00`).getTime();
+    const endMs = new Date(`${dateFin}T00:00:00`).getTime();
+    return Math.round((endMs - todayMs) / (1000 * 60 * 60 * 24));
+  };
+
+  const expiringSoonCount = contracts.filter((c) => {
+    if (c.statut !== "En cours" || !c.dateFin) return false;
+    const days = getDaysRemaining(c.dateFin);
+    return days !== null && days >= 0 && days <= 30;
+  }).length;
+
+  const expiredCount = contracts.filter(
+    (c) => c.statut === "Terminé" && Boolean(c.dateFin) && c.dateFin < todayStr
+  ).length;
+
   const totalSalary = monthlyRows.reduce((sum, row) => sum + row.salaire, 0);
   const totalDays = monthlyRows.reduce((sum, row) => sum + row.jours, 0);
 
@@ -167,6 +185,17 @@ export default function Contrats({
           <p>Gestion et suivi des contrats des agents.</p>
         </div>
       </div>
+
+      {(expiringSoonCount > 0 || expiredCount > 0) && (
+        <div className="api-banner warning no-print">
+          <span>
+            {expiringSoonCount > 0 &&
+              `${expiringSoonCount} contrat(s) expirent dans les 30 prochains jours. `}
+            {expiredCount > 0 &&
+              `${expiredCount} contrat(s) expiré(s) sont marqués comme Terminé.`}
+          </span>
+        </div>
+      )}
 
       <form
         className="contrat-form no-print"
@@ -295,47 +324,71 @@ export default function Contrats({
           </thead>
 
           <tbody>
-            {contracts.map((contract) => (
-              <tr key={contract.id}>
-                <td>
-                  <strong>{getEmployeeName(contract.employeeId)}</strong>
-                </td>
-                <td>{contract.salaire.toLocaleString("fr-FR")} DH</td>
-                <td>{contract.type}</td>
-                <td>{contract.dateDebut}</td>
-                <td>{contract.dateFin || "—"}</td>
-                <td>
-                  <span
-                    className={`contrat-status ${
-                      contract.statut === "En cours"
-                        ? "status-active"
-                        : contract.statut === "Résilié"
-                        ? "status-cancelled"
-                        : "status-finished"
-                    }`}
-                  >
-                    {contract.statut}
-                  </span>
-                </td>
-                <td className="contrat-actions">
-                  <button
-                    type="button"
-                    className="btn-modifier"
-                    onClick={() => handleEdit(contract)}
-                  >
-                    Modifier
-                  </button>
+            {contracts.map((contract) => {
+              const daysLeft =
+                contract.statut === "En cours" && contract.dateFin
+                  ? getDaysRemaining(contract.dateFin)
+                  : null;
+              const isExpired =
+                Boolean(contract.dateFin) && contract.dateFin < todayStr;
+              const isExpiringSoon =
+                daysLeft !== null && daysLeft >= 0 && daysLeft <= 30;
 
-                  <button
-                    type="button"
-                    className="btn-supprimer"
-                    onClick={() => void handleDelete(contract.id)}
-                  >
-                    Supprimer
-                  </button>
-                </td>
-              </tr>
-            ))}
+              return (
+                <tr key={contract.id}>
+                  <td>
+                    <strong>{getEmployeeName(contract.employeeId)}</strong>
+                  </td>
+                  <td>{contract.salaire.toLocaleString("fr-FR")} DH</td>
+                  <td>{contract.type}</td>
+                  <td>{contract.dateDebut}</td>
+                  <td>{contract.dateFin || "—"}</td>
+                  <td>
+                    <span
+                      className={`contrat-status ${
+                        contract.statut === "En cours" && !isExpired
+                          ? "status-active"
+                          : contract.statut === "Résilié" ||
+                            (contract.statut === "Terminé" && isExpired)
+                          ? "status-cancelled"
+                          : "status-finished"
+                      }`}
+                    >
+                      {contract.statut === "Terminé" && isExpired
+                        ? "Expiré"
+                        : contract.statut}
+                    </span>
+                    {isExpiringSoon && (
+                      <span
+                        className="status-badge status-other"
+                        style={{ marginLeft: "6px" }}
+                      >
+                        {daysLeft === 0
+                          ? "Expire aujourd'hui"
+                          : `Expire dans ${daysLeft} j`}
+                      </span>
+                    )}
+                  </td>
+                  <td className="contrat-actions">
+                    <button
+                      type="button"
+                      className="btn-modifier"
+                      onClick={() => handleEdit(contract)}
+                    >
+                      Modifier
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-supprimer"
+                      onClick={() => void handleDelete(contract.id)}
+                    >
+                      Supprimer
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
 
             {contracts.length === 0 && (
               <tr>

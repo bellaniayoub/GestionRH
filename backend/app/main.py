@@ -113,6 +113,65 @@ def _sync_all_accepted_leaves(db: Session) -> None:
     db.commit()
 
 
+def _sync_employee_contract_field(
+    db: Session, company_id: str, employee_id: str
+) -> None:
+    """Keep employee.contrat synced with their active contract when contracts exist."""
+    contracts = (
+        db.query(models.Contract)
+        .filter(
+            models.Contract.company_id == company_id,
+            models.Contract.employee_id == employee_id,
+        )
+        .order_by(models.Contract.date_debut.desc())
+        .all()
+    )
+    if not contracts:
+        return
+
+    employee = (
+        db.query(models.Employee)
+        .filter(
+            models.Employee.company_id == company_id,
+            models.Employee.id == employee_id,
+        )
+        .first()
+    )
+    if not employee:
+        return
+
+    active_contract = next((c for c in contracts if c.statut == "En cours"), None)
+    employee.contrat = active_contract.type if active_contract else "Sans contrat"
+
+
+def _sync_expired_contracts(
+    db: Session, company_id: str | None = None
+) -> None:
+    """Auto-mark expired 'En cours' contracts as 'Terminé' and sync employee.contrat."""
+    today_str = dt_date.today().isoformat()
+    query = db.query(models.Contract).filter(
+        models.Contract.statut == "En cours",
+        models.Contract.date_fin != "",
+        models.Contract.date_fin < today_str,
+    )
+    if company_id is not None:
+        query = query.filter(models.Contract.company_id == company_id)
+
+    expired = query.all()
+    if not expired:
+        return
+
+    affected_pairs: set[tuple[str, str]] = set()
+    for contract in expired:
+        contract.statut = "Terminé"
+        affected_pairs.add((contract.company_id, contract.employee_id))
+
+    db.flush()
+    for cid, eid in affected_pairs:
+        _sync_employee_contract_field(db, cid, eid)
+    db.commit()
+
+
 def init_db() -> None:
     run_schema_migrations()
     Base.metadata.create_all(bind=engine)
@@ -120,6 +179,7 @@ def init_db() -> None:
     try:
         seed_initial_data(db)
         _sync_all_accepted_leaves(db)
+        _sync_expired_contracts(db)
     finally:
         db.close()
 
@@ -545,6 +605,7 @@ def list_employees(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    _sync_expired_contracts(db, current_user.company_id)
     return (
         db.query(models.Employee)
         .filter(models.Employee.company_id == current_user.company_id)
@@ -1104,6 +1165,7 @@ def list_contracts(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    _sync_expired_contracts(db, current_user.company_id)
     return (
         db.query(models.Contract)
         .filter(models.Contract.company_id == current_user.company_id)
@@ -1139,6 +1201,12 @@ def create_contract(
     effective_end = _validate_contract_dates(
         payload.type, payload.date_debut, payload.date_fin
     )
+    today_str = dt_date.today().isoformat()
+    effective_statut = (
+        "Terminé"
+        if payload.statut == "En cours" and effective_end and effective_end < today_str
+        else payload.statut
+    )
 
     contract = models.Contract(
         id=payload.id or str(int(time.time() * 1000)),
@@ -1148,9 +1216,11 @@ def create_contract(
         type=payload.type,
         date_debut=payload.date_debut,
         date_fin=effective_end,
-        statut=payload.statut,
+        statut=effective_statut,
     )
     db.add(contract)
+    db.flush()
+    _sync_employee_contract_field(db, current_user.company_id, payload.employee_id)
     db.commit()
     db.refresh(contract)
     return contract
@@ -1177,14 +1247,25 @@ def update_contract(
     effective_end = _validate_contract_dates(
         payload.type, payload.date_debut, payload.date_fin
     )
+    today_str = dt_date.today().isoformat()
+    effective_statut = (
+        "Terminé"
+        if payload.statut == "En cours" and effective_end and effective_end < today_str
+        else payload.statut
+    )
 
+    previous_employee_id = contract.employee_id
     contract.employee_id = payload.employee_id
     contract.salaire = payload.salaire
     contract.type = payload.type
     contract.date_debut = payload.date_debut
     contract.date_fin = effective_end
-    contract.statut = payload.statut
+    contract.statut = effective_statut
 
+    db.flush()
+    _sync_employee_contract_field(db, current_user.company_id, payload.employee_id)
+    if previous_employee_id != payload.employee_id:
+        _sync_employee_contract_field(db, current_user.company_id, previous_employee_id)
     db.commit()
     db.refresh(contract)
     return contract
@@ -1206,7 +1287,10 @@ def delete_contract(
     )
     if not contract:
         raise HTTPException(status_code=404, detail="Contrat introuvable.")
+    employee_id = contract.employee_id
     db.delete(contract)
+    db.flush()
+    _sync_employee_contract_field(db, current_user.company_id, employee_id)
     db.commit()
 
 

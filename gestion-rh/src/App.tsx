@@ -477,6 +477,7 @@ function App() {
         const created = await api.createContract(contract);
         setContracts((prev) => [created, ...prev]);
       }
+      setEmployees(await api.getEmployees());
     } catch (err) {
       handleApiError(err);
     }
@@ -486,6 +487,7 @@ function App() {
     try {
       await api.deleteContract(id);
       setContracts((prev) => prev.filter((c) => c.id !== id));
+      setEmployees(await api.getEmployees());
     } catch (err) {
       handleApiError(err);
     }
@@ -877,6 +879,7 @@ function App() {
             employees={employees}
             sites={sites}
             leaves={leaves}
+            contracts={contracts}
             onAdd={addEmployee}
             onUpdate={updateEmployee}
             onDelete={deleteEmployee}

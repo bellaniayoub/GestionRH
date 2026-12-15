@@ -317,6 +317,12 @@ button {
   border: 1px solid var(--rh-danger-border);
 }
 
+.api-banner.warning {
+  background: var(--rh-warning-bg);
+  color: var(--rh-warning-text);
+  border: 1px solid var(--rh-warning-border);
+}
+
 /* ===== STATS & PANELS ===== */
 
 .stats {

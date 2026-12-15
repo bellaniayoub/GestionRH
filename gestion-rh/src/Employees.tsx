@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
-import type { Employee, Leave, Site } from "./types";
+import type { Contract, Employee, Leave, Site } from "./types";
 
 type EmployeesProps = {
   employees: Employee[];
   sites: Site[];
   leaves: Leave[];
+  contracts: Contract[];
   onAdd: (employee: Employee) => Promise<void> | void;
   onUpdate: (employee: Employee) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
@@ -29,6 +30,7 @@ export default function Employees({
   employees,
   sites,
   leaves,
+  contracts,
   onAdd,
   onUpdate,
   onDelete,
@@ -56,6 +58,42 @@ export default function Employees({
     );
     if (onLeaveToday) return "Congé";
     return employee.status;
+  }
+
+  function getContractBadge(employee: Employee): {
+    label: string;
+    className: string;
+  } | null {
+    const empContracts = contracts.filter((c) => c.employeeId === employee.id);
+    if (empContracts.length === 0) return null;
+
+    const active = empContracts.find((c) => c.statut === "En cours");
+    if (active && active.dateFin) {
+      const todayMs = new Date(`${todayStr}T00:00:00`).getTime();
+      const endMs = new Date(`${active.dateFin}T00:00:00`).getTime();
+      const daysLeft = Math.round((endMs - todayMs) / (1000 * 60 * 60 * 24));
+      if (daysLeft >= 0 && daysLeft <= 30) {
+        return {
+          label:
+            daysLeft === 0
+              ? "Expire aujourd'hui"
+              : `Expire dans ${daysLeft} j`,
+          className: "status-other",
+        };
+      }
+      return null;
+    }
+
+    if (
+      !active &&
+      empContracts.some(
+        (c) => c.statut === "Terminé" && Boolean(c.dateFin) && c.dateFin < todayStr
+      )
+    ) {
+      return { label: "Contrat expiré", className: "status-sorti" };
+    }
+
+    return null;
   }
 
   const filteredEmployees = employees.filter((employee) => {
@@ -508,6 +546,7 @@ export default function Employees({
                 <th>Employé</th>
                 <th>Poste</th>
                 <th>Site</th>
+                <th>Contrat</th>
                 <th>Statut</th>
                 <th>Actions</th>
               </tr>
@@ -516,6 +555,7 @@ export default function Employees({
             <tbody>
               {filteredEmployees.map((employee) => {
                 const displayStatus = getDisplayStatus(employee);
+                const contractBadge = getContractBadge(employee);
                 return (
                   <tr key={employee.id}>
                     <td>{employee.id.slice(0, 8)}</td>
@@ -528,6 +568,18 @@ export default function Employees({
                     <td>{employee.poste}</td>
 
                     <td>{employee.site || "—"}</td>
+
+                    <td>
+                      <span>{employee.contrat || "Sans contrat"}</span>
+                      {contractBadge && (
+                        <span
+                          className={`status-badge ${contractBadge.className}`}
+                          style={{ marginLeft: "6px" }}
+                        >
+                          {contractBadge.label}
+                        </span>
+                      )}
+                    </td>
 
                     <td>
                       <span
@@ -582,7 +634,7 @@ export default function Employees({
 
               {filteredEmployees.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="empty-table">
+                  <td colSpan={7} className="empty-table">
                     Aucun employé trouvé.
                   </td>
                 </tr>
