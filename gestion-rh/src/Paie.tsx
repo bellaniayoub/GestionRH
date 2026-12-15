@@ -25,11 +25,18 @@ export default function Paie({
   const [motif, setMotif] = useState("");
   const [montant, setMontant] = useState("");
 
-  const employeesActive = employees.filter(
-    (employee) => employee.status === "Actif" || employee.status === "Congé"
-  );
+  const employeesForMonth = employees.filter((employee) => {
+    if (employee.status !== "Sorti") return true;
+    const hasMonthAttendance = attendance.some(
+      (record) =>
+        record.employeeId === employee.id && record.date.startsWith(month)
+    );
+    if (hasMonthAttendance) return true;
+    if (!employee.dateSortie) return true;
+    return employee.dateSortie.slice(0, 7) >= month;
+  });
 
-  const payroll = employeesActive.map((employee) => {
+  const payroll = employeesForMonth.map((employee) => {
     const baseSalary = Number(employee.salaire) || 0;
     const dailySalary = baseSalary / 26;
 
@@ -200,7 +207,7 @@ export default function Paie({
             onChange={(e) => setEmployeeId(e.target.value)}
           >
             <option value="">Choisir un employé</option>
-            {employeesActive.map((employee) => (
+            {employeesForMonth.map((employee) => (
               <option key={employee.id} value={employee.id}>
                 {employee.name}
               </option>
@@ -305,6 +312,14 @@ export default function Paie({
                 <tr key={employee.id}>
                   <td>
                     <strong>{employee.name}</strong>
+                    {employee.status === "Sorti" && (
+                      <span
+                        className="status-badge status-sorti"
+                        style={{ marginLeft: "8px" }}
+                      >
+                        Sorti
+                      </span>
+                    )}
                   </td>
                   <td>{formatDH(employee.baseSalary)}</td>
                   <td>{employee.workedDays}</td>
