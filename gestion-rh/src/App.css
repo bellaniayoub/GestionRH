@@ -1059,6 +1059,18 @@ tbody tr:hover {
   color: var(--rh-success-text);
 }
 
+.d-code,
+.cell-half {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.s-code,
+.cell-shift {
+  background: #a7f3d0;
+  color: #065f46;
+}
+
 .a-code,
 .cell-absent {
   background: var(--rh-danger-bg);

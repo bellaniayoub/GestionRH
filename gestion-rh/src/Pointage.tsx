@@ -3,6 +3,22 @@ import type { Attendance, Employee, Leave } from "./types";
 
 export type { Attendance };
 
+export function getWorkedDayValue(
+  record: Pick<Attendance, "status" | "overtime">
+): number {
+  const base =
+    record.status === "Présent"
+      ? 1
+      : record.status === "Demi-shift"
+      ? 0.5
+      : 0;
+  const extra =
+    record.status === "Présent" || record.status === "Demi-shift"
+      ? Number(record.overtime) || 0
+      : 0;
+  return base + extra;
+}
+
 type Props = {
   employees: Employee[];
   records: Attendance[];
@@ -13,6 +29,7 @@ type Props = {
 
 const statuses: Attendance["status"][] = [
   "Présent",
+  "Demi-shift",
   "Absent",
   "Repos",
   "Congé",
@@ -26,8 +43,17 @@ function getToday() {
   )}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-function getCode(status?: Attendance["status"]) {
-  if (status === "Présent") return "P";
+function getCode(status?: Attendance["status"], overtime = 0) {
+  if (status === "Présent") {
+    if (overtime >= 1) return "P+S";
+    if (overtime >= 0.5) return "P+½";
+    return "P";
+  }
+  if (status === "Demi-shift") {
+    if (overtime >= 1) return "½+S";
+    if (overtime >= 0.5) return "½+½";
+    return "½";
+  }
   if (status === "Absent") return "A";
   if (status === "Repos") return "R";
   if (status === "Congé") return "C";
@@ -53,7 +79,7 @@ function getEmployeeDateError(
   }
 
   if (
-    status === "Présent" &&
+    (status === "Présent" || status === "Demi-shift") &&
     employee.status === "Sorti" &&
     employee.dateSortie &&
     date > employee.dateSortie
@@ -137,7 +163,8 @@ export default function Pointage({
   async function saveStatus(
     employee: Employee,
     date: string,
-    status: Attendance["status"]
+    status: Attendance["status"],
+    overtimeOverride?: number
   ) {
     const onLeave = isOnAcceptedLeave(employee.id, date);
     const error = getEmployeeDateError(employee, date, status, onLeave);
@@ -148,6 +175,10 @@ export default function Pointage({
     }
 
     const oldRecord = findRecord(employee.id, date);
+    const supportsShift = status === "Présent" || status === "Demi-shift";
+    const nextOvertime = supportsShift
+      ? overtimeOverride ?? oldRecord?.overtime ?? 0
+      : 0;
 
     try {
       await onSave({
@@ -157,7 +188,7 @@ export default function Pointage({
         status,
         entryTime: oldRecord?.entryTime ?? "",
         exitTime: oldRecord?.exitTime ?? "",
-        overtime: oldRecord?.overtime ?? 0,
+        overtime: nextOvertime,
         note: oldRecord?.note ?? "",
       });
     } catch (err) {
@@ -228,7 +259,8 @@ export default function Pointage({
                 status: targetStatus,
                 entryTime: oldRecord?.entryTime ?? "",
                 exitTime: oldRecord?.exitTime ?? "",
-                overtime: oldRecord?.overtime ?? 0,
+                overtime:
+                  targetStatus === "Présent" ? oldRecord?.overtime ?? 0 : 0,
                 note:
                   targetStatus === "Congé"
                     ? oldRecord?.note || "Congé"
@@ -254,9 +286,11 @@ export default function Pointage({
     window.print();
   }
 
-  const totalPresent = monthRecords.filter(
-    (record) => record.status === "Présent"
-  ).length;
+  const totalWorkedDays = Number(
+    monthRecords
+      .reduce((sum, record) => sum + getWorkedDayValue(record), 0)
+      .toFixed(1)
+  );
 
   const totalAbsent = monthRecords.filter(
     (record) => record.status === "Absent"
@@ -287,8 +321,8 @@ export default function Pointage({
 
       <section className="stats attendance-stats no-print">
         <div className="stat-card">
-          <span>Présences</span>
-          <h2>{totalPresent}</h2>
+          <span>Jours travaillés</span>
+          <h2>{totalWorkedDays}</h2>
         </div>
 
         <div className="stat-card">
@@ -346,7 +380,13 @@ export default function Pointage({
 
       <div className="pointage-legend">
         <span>
-          <b className="p-code">P</b> Présent
+          <b className="p-code">P</b> Présent (1j)
+        </span>
+        <span>
+          <b className="d-code">½</b> Demi-shift (0.5j)
+        </span>
+        <span>
+          <b className="s-code">P+½ / P+S</b> Shift suppl. (+0.5 / +1j)
         </span>
         <span>
           <b className="a-code">A</b> Absent
@@ -378,108 +418,148 @@ export default function Pointage({
           </thead>
 
           <tbody>
-            {filteredEmployees.map((employee) => (
-              <tr key={employee.id}>
-                <td className="sticky-name employee-name">{employee.name}</td>
+            {filteredEmployees.map((employee) => {
+              const selectedRecord = findRecord(employee.id, selectedDate);
+              const selectedStatus = getEffectiveStatus(employee, selectedDate);
+              const canEditShift =
+                selectedStatus === "Présent" ||
+                selectedStatus === "Demi-shift";
 
-                <td>{employee.site || "—"}</td>
+              return (
+                <tr key={employee.id}>
+                  <td className="sticky-name employee-name">{employee.name}</td>
 
-                {days.map((day) => {
-                  const date = getDate(day);
-                  const effectiveStatus = getEffectiveStatus(employee, date);
+                  <td>{employee.site || "—"}</td>
 
-                  return (
-                    <td
-                      key={day}
-                      className={`matrix-cell ${
-                        effectiveStatus === "Présent"
-                          ? "cell-present"
-                          : effectiveStatus === "Absent"
-                          ? "cell-absent"
-                          : effectiveStatus === "Repos"
-                          ? "cell-rest"
-                          : effectiveStatus === "Congé"
-                          ? "cell-leave"
-                          : ""
-                      }`}
+                  {days.map((day) => {
+                    const date = getDate(day);
+                    const record = findRecord(employee.id, date);
+                    const effectiveStatus = getEffectiveStatus(employee, date);
+                    const overtime = record?.overtime ?? 0;
+
+                    return (
+                      <td
+                        key={day}
+                        className={`matrix-cell ${
+                          (effectiveStatus === "Présent" ||
+                            effectiveStatus === "Demi-shift") &&
+                          overtime > 0
+                            ? "cell-shift"
+                            : effectiveStatus === "Présent"
+                            ? "cell-present"
+                            : effectiveStatus === "Demi-shift"
+                            ? "cell-half"
+                            : effectiveStatus === "Absent"
+                            ? "cell-absent"
+                            : effectiveStatus === "Repos"
+                            ? "cell-rest"
+                            : effectiveStatus === "Congé"
+                            ? "cell-leave"
+                            : ""
+                        }`}
+                      >
+                        {getCode(effectiveStatus, overtime)}
+                      </td>
+                    );
+                  })}
+
+                  <td className="no-print">
+                    <button
+                      className="cancel-button"
+                      onClick={() =>
+                        setEditEmployee(
+                          editEmployee === employee.id ? null : employee.id
+                        )
+                      }
                     >
-                      {getCode(effectiveStatus)}
-                    </td>
-                  );
-                })}
+                      {editEmployee === employee.id ? "Fermer" : "Modifier"}
+                    </button>
 
-                <td className="no-print">
-                  <button
-                    className="cancel-button"
-                    onClick={() =>
-                      setEditEmployee(
-                        editEmployee === employee.id ? null : employee.id
-                      )
-                    }
-                  >
-                    {editEmployee === employee.id ? "Fermer" : "Modifier"}
-                  </button>
-
-                  {editEmployee === employee.id && (
-                    <div className="employee-day-edit">
-                      <label>
-                        Jour
-                        <select
-                          value={selectedDate}
-                          onChange={(event) =>
-                            setSelectedDate(event.target.value)
-                          }
-                        >
-                          {days.map((day) => {
-                            const date = getDate(day);
-
-                            return (
-                              <option key={date} value={date}>
-                                {date}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </label>
-
-                      <label>
-                        Statut
-                        <select
-                          value={
-                            getEffectiveStatus(employee, selectedDate) ?? ""
-                          }
-                          disabled={isOnAcceptedLeave(
-                            employee.id,
-                            selectedDate
-                          )}
-                          onChange={(event) => {
-                            const value = event.target.value;
-
-                            if (!value) {
-                              void removeStatus(employee, selectedDate);
-                            } else {
-                              void saveStatus(
-                                employee,
-                                selectedDate,
-                                value as Attendance["status"]
-                              );
+                    {editEmployee === employee.id && (
+                      <div className="employee-day-edit">
+                        <label>
+                          Jour
+                          <select
+                            value={selectedDate}
+                            onChange={(event) =>
+                              setSelectedDate(event.target.value)
                             }
-                          }}
-                        >
-                          <option value="">Non renseigné</option>
+                          >
+                            {days.map((day) => {
+                              const date = getDate(day);
 
-                          {statuses.map((status) => (
-                            <option key={status} value={status}>
-                              {status}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
+                              return (
+                                <option key={date} value={date}>
+                                  {date}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </label>
+
+                        <label>
+                          Statut
+                          <select
+                            value={selectedStatus ?? ""}
+                            disabled={isOnAcceptedLeave(
+                              employee.id,
+                              selectedDate
+                            )}
+                            onChange={(event) => {
+                              const value = event.target.value;
+
+                              if (!value) {
+                                void removeStatus(employee, selectedDate);
+                              } else {
+                                void saveStatus(
+                                  employee,
+                                  selectedDate,
+                                  value as Attendance["status"]
+                                );
+                              }
+                            }}
+                          >
+                            <option value="">Non renseigné</option>
+
+                            {statuses.map((status) => (
+                              <option key={status} value={status}>
+                                {status === "Présent"
+                                  ? "Présent (1j)"
+                                  : status === "Demi-shift"
+                                  ? "Demi-shift (0.5j)"
+                                  : status}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        {canEditShift && (
+                          <label>
+                            Shift suppl.
+                            <select
+                              value={String(selectedRecord?.overtime ?? 0)}
+                              onChange={(event) => {
+                                const extra = Number(event.target.value);
+                                void saveStatus(
+                                  employee,
+                                  selectedDate,
+                                  selectedStatus,
+                                  extra
+                                );
+                              }}
+                            >
+                              <option value="0">Aucun (+0)</option>
+                              <option value="0.5">Demi-shift (+0.5j)</option>
+                              <option value="1">Shift (+1j)</option>
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
 
@@ -489,7 +569,8 @@ export default function Pointage({
       </div>
 
       <p className="pointage-footer">
-        P = Présent | A = Absent | R = Repos | C = Congé | — = Non renseigné
+        P = Présent (1j) | ½ = Demi-shift (0.5j) | P+½ / P+S = Shift suppl. | A
+        = Absent | R = Repos | C = Congé | — = Non renseigné
       </p>
 
       <div className="no-print">

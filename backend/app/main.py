@@ -668,6 +668,12 @@ def upsert_attendance(
             detail=f"{employee.name} est en congé accepté du {on_accepted_leave.date_debut} au {on_accepted_leave.date_fin}.",
         )
 
+    normalized_overtime = (
+        payload.overtime
+        if payload.status in ("Présent", "Demi-shift")
+        else 0.0
+    )
+
     existing = (
         db.query(models.Attendance)
         .filter(
@@ -682,7 +688,7 @@ def upsert_attendance(
         existing.status = payload.status
         existing.entry_time = payload.entry_time
         existing.exit_time = payload.exit_time
-        existing.overtime = payload.overtime
+        existing.overtime = normalized_overtime
         existing.note = payload.note
         db.commit()
         db.refresh(existing)
@@ -696,7 +702,7 @@ def upsert_attendance(
         status=payload.status,
         entry_time=payload.entry_time,
         exit_time=payload.exit_time,
-        overtime=payload.overtime,
+        overtime=normalized_overtime,
         note=payload.note,
     )
     db.add(record)

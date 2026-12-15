@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getWorkedDayValue } from "./Pointage";
 import type { Attendance, Employee, Remise } from "./types";
 
 type Props = {
@@ -37,11 +38,11 @@ export default function Paie({
         record.employeeId === employee.id && record.date.startsWith(month)
     );
 
-    const workedDays = new Set(
+    const workedDays = Number(
       monthAttendance
-        .filter((record) => record.status === "Présent")
-        .map((record) => record.date)
-    ).size;
+        .reduce((sum, record) => sum + getWorkedDayValue(record), 0)
+        .toFixed(2)
+    );
 
     const reposDays = new Set(
       monthAttendance

@@ -107,7 +107,7 @@ class EmployeeOut(EmployeeBase):
 
 
 # ===== ATTENDANCE / POINTAGE =====
-AttendanceStatus = Literal["Présent", "Absent", "Repos", "Congé"]
+AttendanceStatus = Literal["Présent", "Demi-shift", "Absent", "Repos", "Congé"]
 
 
 class AttendanceBase(CamelModel):
@@ -116,7 +116,7 @@ class AttendanceBase(CamelModel):
     status: AttendanceStatus
     entry_time: str = Field("", alias="entryTime")
     exit_time: str = Field("", alias="exitTime")
-    overtime: float = 0.0
+    overtime: float = Field(0.0, ge=0, le=2)
     note: str = ""
 
 

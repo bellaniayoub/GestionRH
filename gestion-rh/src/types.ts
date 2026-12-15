@@ -78,7 +78,7 @@ export type Attendance = {
   id: string;
   employeeId: string;
   date: string;
-  status: "Présent" | "Absent" | "Repos" | "Congé";
+  status: "Présent" | "Demi-shift" | "Absent" | "Repos" | "Congé";
   entryTime: string;
   exitTime: string;
   overtime: number;

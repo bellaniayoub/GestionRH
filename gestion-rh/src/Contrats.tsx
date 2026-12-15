@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { getWorkedDayValue } from "./Pointage";
 import type {
   Attendance,
   Contract,
@@ -51,18 +52,14 @@ export default function Contrats({
     employees.find((e) => e.id === id)?.name || "Employé supprimé";
 
   const getWorkedDays = (id: string) => {
-    const uniqueDays = new Set(
-      attendance
-        .filter(
-          (record) =>
-            record.employeeId === id &&
-            record.date?.startsWith(selectedMonth) &&
-            record.status === "Présent"
-        )
-        .map((record) => record.date)
-    );
+    const totalDays = attendance
+      .filter(
+        (record) =>
+          record.employeeId === id && record.date?.startsWith(selectedMonth)
+      )
+      .reduce((sum, record) => sum + getWorkedDayValue(record), 0);
 
-    return Math.min(uniqueDays.size, 26);
+    return Number(totalDays.toFixed(2));
   };
 
   const resetForm = () => {

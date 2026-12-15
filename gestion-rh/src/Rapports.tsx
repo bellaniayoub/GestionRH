@@ -40,7 +40,17 @@ export default function Rapports({
       return;
     }
 
+    const previousTitle = document.title;
+    const pdfName = `${date || getToday()} - ${auteur.trim()}`;
+    document.title = pdfName;
+
+    const restoreTitle = () => {
+      document.title = previousTitle;
+      window.removeEventListener("afterprint", restoreTitle);
+    };
+    window.addEventListener("afterprint", restoreTitle);
     window.print();
+    setTimeout(restoreTitle, 30000);
   };
 
   const saveReport = async () => {
