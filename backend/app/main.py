@@ -1112,6 +1112,23 @@ def list_contracts(
     )
 
 
+def _validate_contract_dates(
+    contract_type: str, date_debut: str, date_fin: str
+) -> str:
+    effective_end = "" if contract_type == "CDI" else date_fin
+    if contract_type in ("CDD", "ANAPEC") and not effective_end:
+        raise HTTPException(
+            status_code=400,
+            detail="La date de fin est obligatoire pour un contrat CDD ou ANAPEC.",
+        )
+    if effective_end and effective_end < date_debut:
+        raise HTTPException(
+            status_code=400,
+            detail="La date de fin doit être après la date de début.",
+        )
+    return effective_end
+
+
 @app.post("/api/contracts", response_model=schemas.ContractOut, status_code=status.HTTP_201_CREATED)
 def create_contract(
     payload: schemas.ContractCreate,
@@ -1119,11 +1136,9 @@ def create_contract(
     current_user: models.User = Depends(get_current_user),
 ):
     _get_company_employee(db, payload.employee_id, current_user.company_id)
-    if payload.date_fin and payload.date_fin < payload.date_debut:
-        raise HTTPException(
-            status_code=400,
-            detail="La date de fin doit être après la date de début.",
-        )
+    effective_end = _validate_contract_dates(
+        payload.type, payload.date_debut, payload.date_fin
+    )
 
     contract = models.Contract(
         id=payload.id or str(int(time.time() * 1000)),
@@ -1132,7 +1147,7 @@ def create_contract(
         salaire=payload.salaire,
         type=payload.type,
         date_debut=payload.date_debut,
-        date_fin=payload.date_fin,
+        date_fin=effective_end,
         statut=payload.statut,
     )
     db.add(contract)
@@ -1159,17 +1174,15 @@ def update_contract(
     if not contract:
         raise HTTPException(status_code=404, detail="Contrat introuvable.")
     _get_company_employee(db, payload.employee_id, current_user.company_id)
-    if payload.date_fin and payload.date_fin < payload.date_debut:
-        raise HTTPException(
-            status_code=400,
-            detail="La date de fin doit être après la date de début.",
-        )
+    effective_end = _validate_contract_dates(
+        payload.type, payload.date_debut, payload.date_fin
+    )
 
     contract.employee_id = payload.employee_id
     contract.salaire = payload.salaire
     contract.type = payload.type
     contract.date_debut = payload.date_debut
-    contract.date_fin = payload.date_fin
+    contract.date_fin = effective_end
     contract.statut = payload.statut
 
     db.commit()

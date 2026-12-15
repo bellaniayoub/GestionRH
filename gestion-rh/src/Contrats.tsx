@@ -80,7 +80,15 @@ export default function Contrats({
       return;
     }
 
-    if (dateFin && dateFin < dateDebut) {
+    const requiresEndDate = type === "CDD" || type === "ANAPEC";
+    const effectiveEndDate = type === "CDI" ? "" : dateFin;
+
+    if (requiresEndDate && !effectiveEndDate) {
+      alert("La date de fin est obligatoire pour un contrat CDD ou ANAPEC.");
+      return;
+    }
+
+    if (effectiveEndDate && effectiveEndDate < dateDebut) {
       alert("La date de fin doit être après la date de début.");
       return;
     }
@@ -91,7 +99,7 @@ export default function Contrats({
       salaire: Number(salaire),
       type,
       dateDebut,
-      dateFin,
+      dateFin: effectiveEndDate,
       statut,
     };
 
@@ -189,7 +197,13 @@ export default function Contrats({
 
         <select
           value={type}
-          onChange={(e) => setType(e.target.value as ContractType)}
+          onChange={(e) => {
+            const nextType = e.target.value as ContractType;
+            setType(nextType);
+            if (nextType === "CDI") {
+              setDateFin("");
+            }
+          }}
         >
           <option value="CDI">CDI</option>
           <option value="CDD">CDD</option>
@@ -205,12 +219,20 @@ export default function Contrats({
           title="Date de début"
         />
 
-        <input
-          type="date"
-          value={dateFin}
-          onChange={(e) => setDateFin(e.target.value)}
-          title="Date de fin"
-        />
+        {type !== "CDI" && (
+          <input
+            type="date"
+            value={dateFin}
+            min={dateDebut || undefined}
+            onChange={(e) => setDateFin(e.target.value)}
+            required={type === "CDD" || type === "ANAPEC"}
+            title={
+              type === "CDD" || type === "ANAPEC"
+                ? "Date de fin *"
+                : "Date de fin"
+            }
+          />
+        )}
 
         <select
           value={statut}
