@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { getWorkedDayValue } from "./Pointage";
+import SearchableSelect from "./SearchableSelect";
 import type { Attendance, Employee, Remise } from "./types";
 
 type Props = {
@@ -24,6 +25,17 @@ export default function Paie({
   const [type, setType] = useState("Avance");
   const [motif, setMotif] = useState("");
   const [montant, setMontant] = useState("");
+
+  const [remiseSearch, setRemiseSearch] = useState("");
+  const [remiseFilterEmployeeId, setRemiseFilterEmployeeId] = useState("");
+  const [remiseFilterType, setRemiseFilterType] = useState("");
+
+  const [paieSearch, setPaieSearch] = useState("");
+  const [paieSite, setPaieSite] = useState("");
+  const [paiePoste, setPaiePoste] = useState("");
+  const [paieContrat, setPaieContrat] = useState("");
+  const [paieStatus, setPaieStatus] = useState("");
+  const [paieRemiseState, setPaieRemiseState] = useState("");
 
   const employeesForMonth = employees.filter((employee) => {
     if (employee.status !== "Sorti") return true;
@@ -82,30 +94,106 @@ export default function Paie({
       workedDays,
       reposDays,
       calculatedSalary,
+      employeeRemises,
       totalRemises,
       netSalary,
     };
   });
 
-  const contractedEmployees = payroll.filter(
+  const paieSites = Array.from(
+    new Set(employeesForMonth.map((e) => e.site.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const paiePostes = Array.from(
+    new Set(employeesForMonth.map((e) => e.poste.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const filteredPayroll = payroll.filter((row) => {
+    const q = paieSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${row.id} ${row.name} ${row.cin} ${row.poste} ${row.site} ${row.contractType} ${row.status}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (paieSite === "__none__") {
+      if (row.site.trim() !== "") return false;
+    } else if (paieSite && row.site !== paieSite) {
+      return false;
+    }
+    if (paiePoste && row.poste !== paiePoste) return false;
+    if (paieContrat === "__contracted__") {
+      if (!row.hasContract) return false;
+    } else if (paieContrat === "__non_contracted__") {
+      if (row.hasContract) return false;
+    } else if (paieContrat && row.contractType !== paieContrat) {
+      return false;
+    }
+    if (paieStatus && row.status !== paieStatus) return false;
+    if (paieRemiseState === "with" && row.employeeRemises <= 0) return false;
+    if (paieRemiseState === "without" && row.employeeRemises > 0) return false;
+    return true;
+  });
+
+  const hasPaieFilters = Boolean(
+    paieSearch ||
+      paieSite ||
+      paiePoste ||
+      paieContrat ||
+      paieStatus ||
+      paieRemiseState
+  );
+
+  function resetPaieFilters() {
+    setPaieSearch("");
+    setPaieSite("");
+    setPaiePoste("");
+    setPaieContrat("");
+    setPaieStatus("");
+    setPaieRemiseState("");
+  }
+
+  const filteredRemises = remises.filter((remise) => {
+    const emp = employees.find((item) => item.id === remise.employeeId);
+    const q = remiseSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${emp?.name ?? ""} ${remise.type} ${remise.motif}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (remiseFilterEmployeeId && remise.employeeId !== remiseFilterEmployeeId) {
+      return false;
+    }
+    if (remiseFilterType && remise.type !== remiseFilterType) return false;
+    return true;
+  });
+
+  const hasRemiseFilters = Boolean(
+    remiseSearch || remiseFilterEmployeeId || remiseFilterType
+  );
+
+  function resetRemiseFilters() {
+    setRemiseSearch("");
+    setRemiseFilterEmployeeId("");
+    setRemiseFilterType("");
+  }
+
+  const contractedEmployees = filteredPayroll.filter(
     (employee) => employee.hasContract
   );
 
-  const nonContractedEmployees = payroll.filter(
+  const nonContractedEmployees = filteredPayroll.filter(
     (employee) => !employee.hasContract
   );
 
-  const totalBrut = payroll.reduce(
+  const totalBrut = filteredPayroll.reduce(
     (sum, employee) => sum + employee.calculatedSalary,
     0
   );
 
-  const totalRemises = payroll.reduce(
+  const totalRemises = filteredPayroll.reduce(
     (sum, employee) => sum + employee.totalRemises,
     0
   );
 
-  const totalNet = payroll.reduce(
+  const totalNet = filteredPayroll.reduce(
     (sum, employee) => sum + employee.netSalary,
     0
   );
@@ -202,17 +290,17 @@ export default function Paie({
         </p>
 
         <div className="remise-form">
-          <select
+          <SearchableSelect
             value={employeeId}
-            onChange={(e) => setEmployeeId(e.target.value)}
-          >
-            <option value="">Choisir un employé</option>
-            {employeesForMonth.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.name}
-              </option>
-            ))}
-          </select>
+            onChange={setEmployeeId}
+            placeholder="Tapez un nom d'employé..."
+            options={employeesForMonth.map((employee) => ({
+              value: employee.id,
+              label: employee.name,
+              sublabel: `${employee.poste}${employee.site ? ` · ${employee.site}` : ""}`,
+              keywords: `${employee.id} ${employee.cin} ${employee.poste} ${employee.site}`,
+            }))}
+          />
 
           <select value={type} onChange={(e) => setType(e.target.value)}>
             <option>Avance</option>
@@ -240,6 +328,63 @@ export default function Paie({
           </button>
         </div>
 
+        <div className="filter-bar">
+          <label className="filter-field filter-search">
+            Recherche remise
+            <input
+              type="search"
+              placeholder="Employé ou motif..."
+              value={remiseSearch}
+              onChange={(e) => setRemiseSearch(e.target.value)}
+            />
+          </label>
+
+          <label className="filter-field">
+            Employé
+            <SearchableSelect
+              value={remiseFilterEmployeeId}
+              onChange={setRemiseFilterEmployeeId}
+              placeholder="Tous les employés..."
+              emptyOptionLabel="Tous les employés"
+              options={employees.map((emp) => ({
+                value: emp.id,
+                label: emp.name,
+                sublabel: emp.poste || undefined,
+                keywords: `${emp.id} ${emp.cin} ${emp.poste} ${emp.site}`,
+              }))}
+            />
+          </label>
+
+          <label className="filter-field">
+            Type de remise
+            <select
+              value={remiseFilterType}
+              onChange={(e) => setRemiseFilterType(e.target.value)}
+            >
+              <option value="">Tous les types</option>
+              <option value="Avance">Avance</option>
+              <option value="Perte de tenue">Perte de tenue</option>
+              <option value="Retenue financière">Retenue financière</option>
+              <option value="Autre">Autre</option>
+            </select>
+          </label>
+
+          <div className="filter-bar-actions">
+            <span className="filter-count">
+              {filteredRemises.length} / {remises.length} remise(s)
+            </span>
+            {hasRemiseFilters && (
+              <button
+                type="button"
+                className="filter-reset-btn"
+                onClick={resetRemiseFilters}
+              >
+                Réinitialiser
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="table-wrap">
           <table>
             <thead>
@@ -253,7 +398,7 @@ export default function Paie({
             </thead>
 
             <tbody>
-              {remises.map((remise) => {
+              {filteredRemises.map((remise) => {
                 const employee = employees.find(
                   (item) => item.id === remise.employeeId
                 );
@@ -279,10 +424,12 @@ export default function Paie({
                 );
               })}
 
-              {remises.length === 0 && (
+              {filteredRemises.length === 0 && (
                 <tr>
                   <td colSpan={5} className="empty-table">
-                    Aucune remise enregistrée
+                    {remises.length === 0
+                      ? "Aucune remise enregistrée"
+                      : "Aucune remise ne correspond aux filtres."}
                   </td>
                 </tr>
               )}
@@ -293,6 +440,104 @@ export default function Paie({
         <hr />
 
         <h3>Récapitulatif des salaires</h3>
+
+        <div className="filter-bar">
+          <label className="filter-field filter-search">
+            Recherche employé
+            <input
+              type="search"
+              placeholder="Nom, CIN, poste, site, contrat..."
+              value={paieSearch}
+              onChange={(e) => setPaieSearch(e.target.value)}
+            />
+          </label>
+
+          <label className="filter-field">
+            Site
+            <SearchableSelect
+              value={paieSite}
+              onChange={setPaieSite}
+              placeholder="Tous les sites..."
+              emptyOptionLabel="Tous les sites"
+              options={[
+                { value: "__none__", label: "Sans site" },
+                ...paieSites.map((s) => ({ value: s, label: s })),
+              ]}
+            />
+          </label>
+
+          <label className="filter-field">
+            Poste
+            <select
+              value={paiePoste}
+              onChange={(e) => setPaiePoste(e.target.value)}
+            >
+              <option value="">Tous les postes</option>
+              {paiePostes.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="filter-field">
+            Contrat
+            <select
+              value={paieContrat}
+              onChange={(e) => setPaieContrat(e.target.value)}
+            >
+              <option value="">Tous</option>
+              <option value="__contracted__">Avec contrat</option>
+              <option value="__non_contracted__">Sans contrat</option>
+              <option value="CDI">CDI</option>
+              <option value="CDD">CDD</option>
+              <option value="ANAPEC">ANAPEC</option>
+              <option value="Autre">Autre</option>
+            </select>
+          </label>
+
+          <label className="filter-field">
+            Statut employé
+            <select
+              value={paieStatus}
+              onChange={(e) => setPaieStatus(e.target.value)}
+            >
+              <option value="">Tous</option>
+              <option value="Actif">Actif</option>
+              <option value="Congé">Congé</option>
+              <option value="Suspendu">Suspendu</option>
+              <option value="Sorti">Sorti</option>
+            </select>
+          </label>
+
+          <label className="filter-field">
+            Remises
+            <select
+              value={paieRemiseState}
+              onChange={(e) => setPaieRemiseState(e.target.value)}
+            >
+              <option value="">Tous</option>
+              <option value="with">Avec remise</option>
+              <option value="without">Sans remise</option>
+            </select>
+          </label>
+
+          <div className="filter-bar-actions">
+            <span className="filter-count">
+              {filteredPayroll.length} / {payroll.length} employé(s)
+            </span>
+            {hasPaieFilters && (
+              <button
+                type="button"
+                className="filter-reset-btn"
+                onClick={resetPaieFilters}
+              >
+                Réinitialiser
+              </button>
+            )}
+          </div>
+        </div>
 
         <div className="table-wrap">
           <table>
@@ -308,28 +553,40 @@ export default function Paie({
             </thead>
 
             <tbody>
-              {payroll.map((employee) => (
-                <tr key={employee.id}>
-                  <td>
-                    <strong>{employee.name}</strong>
-                    {employee.status === "Sorti" && (
-                      <span
-                        className="status-badge status-sorti"
-                        style={{ marginLeft: "8px" }}
-                      >
-                        Sorti
-                      </span>
-                    )}
-                  </td>
-                  <td>{formatDH(employee.baseSalary)}</td>
-                  <td>{employee.workedDays}</td>
-                  <td>{formatDH(employee.calculatedSalary)}</td>
-                  <td>{formatDH(employee.totalRemises)}</td>
-                  <td>
-                    <strong>{formatDH(employee.netSalary)}</strong>
+              {filteredPayroll.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="empty-table">
+                    Aucun employé ne correspond aux filtres.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredPayroll.map((employee) => (
+                  <tr key={employee.id}>
+                    <td>
+                      <strong>{employee.name}</strong>
+                      {employee.status === "Sorti" && (
+                        <span
+                          className="status-badge status-sorti"
+                          style={{ marginLeft: "8px" }}
+                        >
+                          Sorti
+                        </span>
+                      )}
+                      <br />
+                      <small>
+                        {employee.site || "Sans site"} · {employee.contractType}
+                      </small>
+                    </td>
+                    <td>{formatDH(employee.baseSalary)}</td>
+                    <td>{employee.workedDays}</td>
+                    <td>{formatDH(employee.calculatedSalary)}</td>
+                    <td>{formatDH(employee.totalRemises)}</td>
+                    <td>
+                      <strong>{formatDH(employee.netSalary)}</strong>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

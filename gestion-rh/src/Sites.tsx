@@ -26,15 +26,52 @@ export default function Sites({
   onDelete,
 }: Props) {
   const [search, setSearch] = useState("");
+  const [filterClient, setFilterClient] = useState("");
+  const [filterManager, setFilterManager] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterEffectif, setFilterEffectif] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<Site>(emptySite);
 
-  const filtered = sites.filter((site) =>
-    `${site.name} ${site.client} ${site.address} ${site.manager}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
+  const clientOptions = Array.from(
+    new Set(sites.map((s) => s.client.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const managerOptions = Array.from(
+    new Set(sites.map((s) => s.manager.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const filtered = sites.filter((site) => {
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const hay = `${site.id} ${site.name} ${site.client} ${site.address} ${site.manager}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filterClient && site.client !== filterClient) return false;
+    if (filterManager && site.manager !== filterManager) return false;
+    if (filterStatus && site.status !== filterStatus) return false;
+
+    if (filterEffectif) {
+      const count = employees.filter((e) => e.site === site.name).length;
+      if (filterEffectif === "with" && count === 0) return false;
+      if (filterEffectif === "empty" && count > 0) return false;
+    }
+
+    return true;
+  });
+
+  const hasFilters = Boolean(
+    search || filterClient || filterManager || filterStatus || filterEffectif
   );
+
+  function resetFilters() {
+    setSearch("");
+    setFilterClient("");
+    setFilterManager("");
+    setFilterStatus("");
+    setFilterEffectif("");
+  }
 
   function changeField(field: keyof Site, value: string) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -191,13 +228,86 @@ export default function Sites({
         </form>
       )}
 
-      <input
-        className="search-input"
-        type="search"
-        placeholder="Rechercher un site..."
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
+      <div className="filter-bar">
+        <label className="filter-field filter-search">
+          Recherche
+          <input
+            type="search"
+            placeholder="Nom du site, client, adresse, responsable..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Client
+          <select
+            value={filterClient}
+            onChange={(e) => setFilterClient(e.target.value)}
+          >
+            <option value="">Tous les clients</option>
+            {clientOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Responsable
+          <select
+            value={filterManager}
+            onChange={(e) => setFilterManager(e.target.value)}
+          >
+            <option value="">Tous les responsables</option>
+            {managerOptions.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Statut
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+          >
+            <option value="">Tous les statuts</option>
+            <option value="Actif">Actif</option>
+            <option value="Inactif">Inactif</option>
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Effectif
+          <select
+            value={filterEffectif}
+            onChange={(e) => setFilterEffectif(e.target.value)}
+          >
+            <option value="">Tous</option>
+            <option value="with">Avec employés (&gt; 0)</option>
+            <option value="empty">Sans employés (0)</option>
+          </select>
+        </label>
+
+        <div className="filter-bar-actions">
+          <span className="filter-count">
+            {filtered.length} / {sites.length} site(s)
+          </span>
+          {hasFilters && (
+            <button
+              type="button"
+              className="filter-reset-btn"
+              onClick={resetFilters}
+            >
+              Réinitialiser
+            </button>
+          )}
+        </div>
+      </div>
 
       <div className="table-wrap">
         <table>

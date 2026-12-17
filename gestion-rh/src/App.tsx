@@ -20,6 +20,7 @@ import Paie from "./Paie";
 import Planning from "./Planning";
 import Pointage from "./Pointage";
 import Rapports from "./Rapports";
+import SearchableSelect from "./SearchableSelect";
 import Sites from "./Sites";
 import UsersAdmin from "./UsersAdmin";
 import type {
@@ -75,6 +76,12 @@ function App() {
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [remises, setRemises] = useState<Remise[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
+
+  const [dashSearch, setDashSearch] = useState("");
+  const [dashPoste, setDashPoste] = useState("");
+  const [dashSite, setDashSite] = useState("");
+  const [dashContrat, setDashContrat] = useState("");
+  const [dashStatus, setDashStatus] = useState("");
 
   const handleLogout = useCallback(() => {
     clearStoredToken();
@@ -582,6 +589,58 @@ function App() {
   ).length;
   const leaveCount = leaveEmployeeIds.size;
 
+  const dashPostes = Array.from(
+    new Set(employees.map((e) => e.poste.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const dashSites = Array.from(
+    new Set([
+      ...sites.map((s) => s.name.trim()).filter(Boolean),
+      ...employees.map((e) => e.site.trim()).filter(Boolean),
+    ])
+  ).sort((a, b) => a.localeCompare(b));
+
+  const dashContrats = Array.from(
+    new Set([
+      "CDI",
+      "CDD",
+      "ANAPEC",
+      "Sans contrat",
+      ...employees.map((e) => (e.contrat || "Sans contrat").trim()),
+    ])
+  );
+
+  const filteredDashboardEmployees = employees.filter((e) => {
+    const q = dashSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${e.id} ${e.name} ${e.poste} ${e.site} ${e.cin} ${e.telephone} ${e.contrat}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (dashPoste && e.poste !== dashPoste) return false;
+    if (dashSite === "__none__") {
+      if (e.site.trim() !== "") return false;
+    } else if (dashSite && e.site !== dashSite) {
+      return false;
+    }
+    if (dashContrat && (e.contrat || "Sans contrat") !== dashContrat) {
+      return false;
+    }
+    if (dashStatus && getDisplayStatus(e) !== dashStatus) return false;
+    return true;
+  });
+
+  const hasDashFilters = Boolean(
+    dashSearch || dashPoste || dashSite || dashContrat || dashStatus
+  );
+
+  function resetDashFilters() {
+    setDashSearch("");
+    setDashPoste("");
+    setDashSite("");
+    setDashContrat("");
+    setDashStatus("");
+  }
+
   const printPageCss =
     active === "Rapports"
       ? "@media print { @page { size: A4 portrait; margin: 12mm; } }"
@@ -831,6 +890,91 @@ function App() {
                 </button>
               </div>
 
+              <div className="filter-bar">
+                <label className="filter-field filter-search">
+                  Recherche
+                  <input
+                    type="search"
+                    placeholder="Matricule, nom, CIN, tél., poste, site..."
+                    value={dashSearch}
+                    onChange={(e) => setDashSearch(e.target.value)}
+                  />
+                </label>
+
+                <label className="filter-field">
+                  Poste
+                  <select
+                    value={dashPoste}
+                    onChange={(e) => setDashPoste(e.target.value)}
+                  >
+                    <option value="">Tous les postes</option>
+                    {dashPostes.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="filter-field">
+                  Site
+                  <SearchableSelect
+                    value={dashSite}
+                    onChange={setDashSite}
+                    placeholder="Tous les sites..."
+                    emptyOptionLabel="Tous les sites"
+                    options={[
+                      { value: "__none__", label: "Sans site" },
+                      ...dashSites.map((s) => ({ value: s, label: s })),
+                    ]}
+                  />
+                </label>
+
+                <label className="filter-field">
+                  Contrat
+                  <select
+                    value={dashContrat}
+                    onChange={(e) => setDashContrat(e.target.value)}
+                  >
+                    <option value="">Tous les contrats</option>
+                    {dashContrats.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="filter-field">
+                  Statut
+                  <select
+                    value={dashStatus}
+                    onChange={(e) => setDashStatus(e.target.value)}
+                  >
+                    <option value="">Tous les statuts</option>
+                    <option value="Actif">Actif</option>
+                    <option value="Congé">Congé</option>
+                    <option value="Suspendu">Suspendu</option>
+                    <option value="Sorti">Sorti</option>
+                  </select>
+                </label>
+
+                <div className="filter-bar-actions">
+                  <span className="filter-count">
+                    {filteredDashboardEmployees.length} / {employees.length} employé(s)
+                  </span>
+                  {hasDashFilters && (
+                    <button
+                      type="button"
+                      className="filter-reset-btn"
+                      onClick={resetDashFilters}
+                    >
+                      Réinitialiser
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="table-wrap">
                 <table>
                   <thead>
@@ -839,36 +983,46 @@ function App() {
                       <th>Employé</th>
                       <th>Poste</th>
                       <th>Site</th>
+                      <th>Contrat</th>
                       <th>Statut</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {employees.map((e) => {
-                      const displayStatus = getDisplayStatus(e);
-                      return (
-                        <tr key={e.id}>
-                          <td>{e.id.slice(0, 8)}</td>
-                          <td>
-                            <strong>{e.name}</strong>
-                          </td>
-                          <td>{e.poste}</td>
-                          <td>{e.site || "—"}</td>
-                          <td>
-                            <span
-                              className={`status-badge ${
-                                displayStatus === "Sorti"
-                                  ? "status-sorti"
-                                  : displayStatus === "Actif"
-                                  ? "status-actif"
-                                  : "status-other"
-                              }`}
-                            >
-                              {displayStatus}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {filteredDashboardEmployees.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="empty-table">
+                          Aucun employé ne correspond aux filtres sélectionnés.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredDashboardEmployees.map((e) => {
+                        const displayStatus = getDisplayStatus(e);
+                        return (
+                          <tr key={e.id}>
+                            <td>{e.id.slice(0, 8)}</td>
+                            <td>
+                              <strong>{e.name}</strong>
+                            </td>
+                            <td>{e.poste}</td>
+                            <td>{e.site || "—"}</td>
+                            <td>{e.contrat || "Sans contrat"}</td>
+                            <td>
+                              <span
+                                className={`status-badge ${
+                                  displayStatus === "Sorti"
+                                    ? "status-sorti"
+                                    : displayStatus === "Actif"
+                                    ? "status-actif"
+                                    : "status-other"
+                                }`}
+                              >
+                                {displayStatus}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>

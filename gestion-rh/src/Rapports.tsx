@@ -25,6 +25,39 @@ export default function Rapports({
   const [auteur, setAuteur] = useState("");
   const editorRef = useRef<HTMLDivElement>(null);
 
+  const [filterSearch, setFilterSearch] = useState("");
+  const [filterAuthor, setFilterAuthor] = useState("");
+  const [filterDateFrom, setFilterDateFrom] = useState("");
+  const [filterDateTo, setFilterDateTo] = useState("");
+
+  const authorOptions = Array.from(
+    new Set(reports.map((r) => r.auteur.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const filteredReports = reports.filter((report) => {
+    const q = filterSearch.trim().toLowerCase();
+    if (q) {
+      const plainBody = report.contenu.replace(/<[^>]*>/g, " ");
+      const hay = `${report.titre} ${report.auteur} ${report.date} ${plainBody}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filterAuthor && report.auteur !== filterAuthor) return false;
+    if (filterDateFrom && report.date < filterDateFrom) return false;
+    if (filterDateTo && report.date > filterDateTo) return false;
+    return true;
+  });
+
+  const hasFilters = Boolean(
+    filterSearch || filterAuthor || filterDateFrom || filterDateTo
+  );
+
+  function resetFilters() {
+    setFilterSearch("");
+    setFilterAuthor("");
+    setFilterDateFrom("");
+    setFilterDateTo("");
+  }
+
   const formatText = (command: string, value?: string) => {
     editorRef.current?.focus();
     document.execCommand(command, false, value);
@@ -266,6 +299,67 @@ export default function Rapports({
       {reports.length > 0 && (
         <div className="table-wrap no-print" style={{ marginTop: "28px" }}>
           <h3>Rapports enregistrés</h3>
+
+          <div className="filter-bar">
+            <label className="filter-field filter-search">
+              Recherche
+              <input
+                type="search"
+                placeholder="Titre, rédacteur, contenu..."
+                value={filterSearch}
+                onChange={(e) => setFilterSearch(e.target.value)}
+              />
+            </label>
+
+            <label className="filter-field">
+              Rédacteur
+              <select
+                value={filterAuthor}
+                onChange={(e) => setFilterAuthor(e.target.value)}
+              >
+                <option value="">Tous les rédacteurs</option>
+                {authorOptions.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="filter-field">
+              Date du
+              <input
+                type="date"
+                value={filterDateFrom}
+                onChange={(e) => setFilterDateFrom(e.target.value)}
+              />
+            </label>
+
+            <label className="filter-field">
+              Au
+              <input
+                type="date"
+                value={filterDateTo}
+                onChange={(e) => setFilterDateTo(e.target.value)}
+              />
+            </label>
+
+            <div className="filter-bar-actions">
+              <span className="filter-count">
+                {filteredReports.length} / {reports.length} rapport(s)
+              </span>
+              {hasFilters && (
+                <button
+                  type="button"
+                  className="filter-reset-btn"
+                  onClick={resetFilters}
+                >
+                  Réinitialiser
+                </button>
+              )}
+            </div>
+          </div>
+
           <table>
             <thead>
               <tr>
@@ -276,33 +370,41 @@ export default function Rapports({
               </tr>
             </thead>
             <tbody>
-              {reports.map((report) => (
-                <tr key={report.id}>
-                  <td>
-                    <strong>{report.titre}</strong>
-                  </td>
-                  <td>{report.date}</td>
-                  <td>{report.auteur}</td>
-                  <td>
-                    <div className="action-buttons">
-                      <button
-                        type="button"
-                        className="edit-button"
-                        onClick={() => loadReport(report)}
-                      >
-                        Ouvrir
-                      </button>
-                      <button
-                        type="button"
-                        className="delete-button"
-                        onClick={() => void handleDelete(report.id)}
-                      >
-                        Supprimer
-                      </button>
-                    </div>
+              {filteredReports.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="empty-table">
+                    Aucun rapport ne correspond aux filtres.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredReports.map((report) => (
+                  <tr key={report.id}>
+                    <td>
+                      <strong>{report.titre}</strong>
+                    </td>
+                    <td>{report.date}</td>
+                    <td>{report.auteur}</td>
+                    <td>
+                      <div className="action-buttons">
+                        <button
+                          type="button"
+                          className="edit-button"
+                          onClick={() => loadReport(report)}
+                        >
+                          Ouvrir
+                        </button>
+                        <button
+                          type="button"
+                          className="delete-button"
+                          onClick={() => void handleDelete(report.id)}
+                        >
+                          Supprimer
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

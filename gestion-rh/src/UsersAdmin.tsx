@@ -25,6 +25,40 @@ export default function UsersAdmin({ currentUserId }: Props) {
   const [editRole, setEditRole] = useState("");
   const [editPassword, setEditPassword] = useState("");
 
+  const [filterSearch, setFilterSearch] = useState("");
+  const [filterRole, setFilterRole] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterAccountType, setFilterAccountType] = useState("");
+
+  const roleOptions = Array.from(
+    new Set(users.map((u) => u.role.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const filteredUsers = users.filter((u) => {
+    const q = filterSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${u.companyName} ${u.username} ${u.fullName} ${u.role}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filterRole && u.role !== filterRole) return false;
+    if (filterStatus === "active" && !u.isActive) return false;
+    if (filterStatus === "inactive" && u.isActive) return false;
+    if (filterAccountType === "admin" && !u.isAdmin) return false;
+    if (filterAccountType === "standard" && u.isAdmin) return false;
+    return true;
+  });
+
+  const hasFilters = Boolean(
+    filterSearch || filterRole || filterStatus || filterAccountType
+  );
+
+  function resetFilters() {
+    setFilterSearch("");
+    setFilterRole("");
+    setFilterStatus("");
+    setFilterAccountType("");
+  }
+
   const loadUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -335,6 +369,72 @@ export default function UsersAdmin({ currentUserId }: Props) {
         </form>
       )}
 
+      <div className="filter-bar">
+        <label className="filter-field filter-search">
+          Recherche
+          <input
+            type="search"
+            placeholder="Entreprise, identifiant, responsable, rôle..."
+            value={filterSearch}
+            onChange={(e) => setFilterSearch(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Rôle
+          <select
+            value={filterRole}
+            onChange={(e) => setFilterRole(e.target.value)}
+          >
+            <option value="">Tous les rôles</option>
+            {roleOptions.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Statut
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+          >
+            <option value="">Tous les statuts</option>
+            <option value="active">Actif</option>
+            <option value="inactive">Désactivé</option>
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Type de compte
+          <select
+            value={filterAccountType}
+            onChange={(e) => setFilterAccountType(e.target.value)}
+          >
+            <option value="">Tous</option>
+            <option value="admin">Admin</option>
+            <option value="standard">Société / Standard</option>
+          </select>
+        </label>
+
+        <div className="filter-bar-actions">
+          <span className="filter-count">
+            {filteredUsers.length} / {users.length} compte(s)
+          </span>
+          {hasFilters && (
+            <button
+              type="button"
+              className="filter-reset-btn"
+              onClick={resetFilters}
+            >
+              Réinitialiser
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="table-wrap">
         <table>
           <thead>
@@ -355,14 +455,16 @@ export default function UsersAdmin({ currentUserId }: Props) {
                   Chargement des comptes...
                 </td>
               </tr>
-            ) : users.length === 0 ? (
+            ) : filteredUsers.length === 0 ? (
               <tr>
                 <td colSpan={7} className="empty-table">
-                  Aucun compte trouvé.
+                  {users.length === 0
+                    ? "Aucun compte trouvé."
+                    : "Aucun compte ne correspond aux filtres."}
                 </td>
               </tr>
             ) : (
-              users.map((u) => (
+              filteredUsers.map((u) => (
                 <tr key={u.id}>
                   <td>
                     <strong>{u.companyName}</strong>

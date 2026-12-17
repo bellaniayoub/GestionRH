@@ -1,4 +1,5 @@
 import { useState } from "react";
+import SearchableSelect from "./SearchableSelect";
 import type {
   Attendance,
   Employee,
@@ -76,6 +77,12 @@ export default function Planning({
   const [observation, setObservation] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
 
+  const [filterSearch, setFilterSearch] = useState("");
+  const [filterEmployeeId, setFilterEmployeeId] = useState("");
+  const [filterSite, setFilterSite] = useState("");
+  const [filterEntryStatus, setFilterEntryStatus] = useState("");
+  const [filterPoste, setFilterPoste] = useState("");
+
   const weekDates = getWeekDates(selectedDate);
 
   const dayEntries = records.filter((record) => record.date === selectedDate);
@@ -83,6 +90,80 @@ export default function Planning({
   const activeEmployees = employees.filter(
     (employee) => employee.status === "Actif"
   );
+
+  const planningSites = Array.from(
+    new Set([
+      ...sites.map((s) => s.name.trim()).filter(Boolean),
+      ...records.map((r) => r.site.trim()).filter(Boolean),
+    ])
+  ).sort((a, b) => a.localeCompare(b));
+
+  const planningPostes = Array.from(
+    new Set(employees.map((e) => e.poste.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  function matchesEntryFilters(entry: PlanningEntry) {
+    const emp = employees.find((e) => e.id === entry.employeeId);
+    const q = filterSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${emp?.name ?? ""} ${emp?.poste ?? ""} ${emp?.site ?? ""} ${entry.site} ${entry.status} ${entry.observation}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filterEmployeeId && entry.employeeId !== filterEmployeeId) return false;
+    if (filterSite === "__none__") {
+      if (entry.site.trim() !== "") return false;
+    } else if (filterSite && entry.site !== filterSite) {
+      return false;
+    }
+    if (filterEntryStatus && entry.status !== filterEntryStatus) return false;
+    if (filterPoste && emp?.poste !== filterPoste) return false;
+    return true;
+  }
+
+  const filteredDayEntries = dayEntries.filter(matchesEntryFilters);
+
+  const filteredWeekEmployees = activeEmployees.filter((emp) => {
+    const weekEntriesForEmp = records.filter(
+      (r) => r.employeeId === emp.id && weekDates.includes(r.date)
+    );
+    const q = filterSearch.trim().toLowerCase();
+    if (q) {
+      const obs = weekEntriesForEmp.map((r) => `${r.site} ${r.observation}`).join(" ");
+      const hay = `${emp.name} ${emp.poste} ${emp.site} ${obs}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filterEmployeeId && emp.id !== filterEmployeeId) return false;
+    if (filterPoste && emp.poste !== filterPoste) return false;
+    if (filterSite) {
+      const hasMatchingSite = weekEntriesForEmp.some((r) =>
+        filterSite === "__none__" ? r.site.trim() === "" : r.site === filterSite
+      );
+      if (!hasMatchingSite) return false;
+    }
+    if (filterEntryStatus) {
+      const hasMatchingStatus = weekEntriesForEmp.some(
+        (r) => r.status === filterEntryStatus
+      );
+      if (!hasMatchingStatus) return false;
+    }
+    return true;
+  });
+
+  const hasFilters = Boolean(
+    filterSearch ||
+      filterEmployeeId ||
+      filterSite ||
+      filterEntryStatus ||
+      filterPoste
+  );
+
+  function resetFilters() {
+    setFilterSearch("");
+    setFilterEmployeeId("");
+    setFilterSite("");
+    setFilterEntryStatus("");
+    setFilterPoste("");
+  }
 
   function resetForm() {
     setEmployeeId("");
@@ -206,8 +287,11 @@ export default function Planning({
   function exportPlanningPDF() {
     const entriesToPrint =
       mode === "jour"
-        ? dayEntries
-        : records.filter((record) => weekDates.includes(record.date));
+        ? filteredDayEntries
+        : records.filter(
+            (record) =>
+              weekDates.includes(record.date) && matchesEntryFilters(record)
+          );
 
     if (entriesToPrint.length === 0) {
       alert("Aucune affectation à exporter.");
@@ -367,10 +451,9 @@ export default function Planning({
 
         <label>
           Employé
-          <select
+          <SearchableSelect
             value={employeeId}
-            onChange={(e) => {
-              const selectedEmployeeId = e.target.value;
+            onChange={(selectedEmployeeId) => {
               setEmployeeId(selectedEmployeeId);
 
               const employee = employees.find(
@@ -381,14 +464,14 @@ export default function Planning({
                 setSite(employee.site);
               }
             }}
-          >
-            <option value="">Choisir un employé</option>
-            {activeEmployees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.name} — {employee.id.slice(0, 8)}
-              </option>
-            ))}
-          </select>
+            placeholder="Tapez un nom d'employé..."
+            options={activeEmployees.map((employee) => ({
+              value: employee.id,
+              label: employee.name,
+              sublabel: `${employee.poste}${employee.site ? ` · ${employee.site}` : ""}`,
+              keywords: `${employee.id} ${employee.cin} ${employee.poste} ${employee.site}`,
+            }))}
+          />
         </label>
 
         <label>
@@ -407,16 +490,19 @@ export default function Planning({
         {status === "Travail" && (
           <label>
             Site
-            <select value={site} onChange={(e) => setSite(e.target.value)}>
-              <option value="">Choisir un site</option>
-              {sites
+            <SearchableSelect
+              value={site}
+              onChange={setSite}
+              placeholder="Tapez un nom de site..."
+              options={sites
                 .filter((s) => s.status === "Actif")
-                .map((s) => (
-                  <option key={s.id} value={s.name}>
-                    {s.name}
-                  </option>
-                ))}
-            </select>
+                .map((s) => ({
+                  value: s.name,
+                  label: s.name,
+                  sublabel: s.client || s.address || undefined,
+                  keywords: `${s.client} ${s.address} ${s.manager}`,
+                }))}
+            />
           </label>
         )}
 
@@ -447,6 +533,90 @@ export default function Planning({
         <div className="table-wrap">
           <h3>Planning journalier — {formatDate(selectedDate)}</h3>
 
+          <div className="filter-bar">
+            <label className="filter-field filter-search">
+              Recherche
+              <input
+                type="search"
+                placeholder="Employé, poste, site, observation..."
+                value={filterSearch}
+                onChange={(e) => setFilterSearch(e.target.value)}
+              />
+            </label>
+
+            <label className="filter-field">
+              Employé
+              <SearchableSelect
+                value={filterEmployeeId}
+                onChange={setFilterEmployeeId}
+                placeholder="Tous les employés..."
+                emptyOptionLabel="Tous les employés"
+                options={employees.map((emp) => ({
+                  value: emp.id,
+                  label: emp.name,
+                  sublabel: emp.poste || undefined,
+                  keywords: `${emp.id} ${emp.cin} ${emp.poste} ${emp.site}`,
+                }))}
+              />
+            </label>
+
+            <label className="filter-field">
+              Poste
+              <select
+                value={filterPoste}
+                onChange={(e) => setFilterPoste(e.target.value)}
+              >
+                <option value="">Tous les postes</option>
+                {planningPostes.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="filter-field">
+              Site
+              <SearchableSelect
+                value={filterSite}
+                onChange={setFilterSite}
+                placeholder="Tous les sites..."
+                emptyOptionLabel="Tous les sites"
+                options={[
+                  { value: "__none__", label: "Sans site (Repos)" },
+                  ...planningSites.map((s) => ({ value: s, label: s })),
+                ]}
+              />
+            </label>
+
+            <label className="filter-field">
+              Statut
+              <select
+                value={filterEntryStatus}
+                onChange={(e) => setFilterEntryStatus(e.target.value)}
+              >
+                <option value="">Tous les statuts</option>
+                <option value="Travail">Travail</option>
+                <option value="Repos">Repos</option>
+              </select>
+            </label>
+
+            <div className="filter-bar-actions">
+              <span className="filter-count">
+                {filteredDayEntries.length} / {dayEntries.length} affectation(s)
+              </span>
+              {hasFilters && (
+                <button
+                  type="button"
+                  className="filter-reset-btn"
+                  onClick={resetFilters}
+                >
+                  Réinitialiser
+                </button>
+              )}
+            </div>
+          </div>
+
           <table>
             <thead>
               <tr>
@@ -459,14 +629,16 @@ export default function Planning({
             </thead>
 
             <tbody>
-              {dayEntries.length === 0 ? (
+              {filteredDayEntries.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="empty-table">
-                    Aucune affectation pour cette date.
+                    {dayEntries.length === 0
+                      ? "Aucune affectation pour cette date."
+                      : "Aucune affectation ne correspond aux filtres."}
                   </td>
                 </tr>
               ) : (
-                dayEntries.map((entry) => {
+                filteredDayEntries.map((entry) => {
                   const employee = employees.find(
                     (e) => e.id === entry.employeeId
                   );
@@ -518,6 +690,90 @@ export default function Planning({
         <div className="table-wrap">
           <h3>Planning hebdomadaire</h3>
 
+          <div className="filter-bar">
+            <label className="filter-field filter-search">
+              Recherche
+              <input
+                type="search"
+                placeholder="Employé, poste, site, observation..."
+                value={filterSearch}
+                onChange={(e) => setFilterSearch(e.target.value)}
+              />
+            </label>
+
+            <label className="filter-field">
+              Employé
+              <SearchableSelect
+                value={filterEmployeeId}
+                onChange={setFilterEmployeeId}
+                placeholder="Tous les employés..."
+                emptyOptionLabel="Tous les employés"
+                options={activeEmployees.map((emp) => ({
+                  value: emp.id,
+                  label: emp.name,
+                  sublabel: emp.poste || undefined,
+                  keywords: `${emp.id} ${emp.cin} ${emp.poste} ${emp.site}`,
+                }))}
+              />
+            </label>
+
+            <label className="filter-field">
+              Poste
+              <select
+                value={filterPoste}
+                onChange={(e) => setFilterPoste(e.target.value)}
+              >
+                <option value="">Tous les postes</option>
+                {planningPostes.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="filter-field">
+              Site
+              <SearchableSelect
+                value={filterSite}
+                onChange={setFilterSite}
+                placeholder="Tous les sites..."
+                emptyOptionLabel="Tous les sites"
+                options={[
+                  { value: "__none__", label: "Sans site (Repos)" },
+                  ...planningSites.map((s) => ({ value: s, label: s })),
+                ]}
+              />
+            </label>
+
+            <label className="filter-field">
+              Statut
+              <select
+                value={filterEntryStatus}
+                onChange={(e) => setFilterEntryStatus(e.target.value)}
+              >
+                <option value="">Tous les statuts</option>
+                <option value="Travail">Travail</option>
+                <option value="Repos">Repos</option>
+              </select>
+            </label>
+
+            <div className="filter-bar-actions">
+              <span className="filter-count">
+                {filteredWeekEmployees.length} / {activeEmployees.length} employé(s)
+              </span>
+              {hasFilters && (
+                <button
+                  type="button"
+                  className="filter-reset-btn"
+                  onClick={resetFilters}
+                >
+                  Réinitialiser
+                </button>
+              )}
+            </div>
+          </div>
+
           <table>
             <thead>
               <tr>
@@ -529,14 +785,16 @@ export default function Planning({
             </thead>
 
             <tbody>
-              {activeEmployees.length === 0 ? (
+              {filteredWeekEmployees.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="empty-table">
-                    Aucun employé actif.
+                    {activeEmployees.length === 0
+                      ? "Aucun employé actif."
+                      : "Aucun employé ne correspond aux filtres."}
                   </td>
                 </tr>
               ) : (
-                activeEmployees.map((employee) => (
+                filteredWeekEmployees.map((employee) => (
                   <tr key={employee.id}>
                     <td>
                       <strong>{employee.name}</strong>

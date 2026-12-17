@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { getWorkedDayValue } from "./Pointage";
+import SearchableSelect from "./SearchableSelect";
 import type {
   Attendance,
   Contract,
@@ -31,6 +32,16 @@ export default function Contrats({
   const [dateFin, setDateFin] = useState("");
   const [statut, setStatut] = useState<ContractStatus>("En cours");
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  const [filterSearch, setFilterSearch] = useState("");
+  const [filterEmployeeId, setFilterEmployeeId] = useState("");
+  const [filterSite, setFilterSite] = useState("");
+  const [filterType, setFilterType] = useState("");
+  const [filterStatut, setFilterStatut] = useState("");
+  const [filterSalaireMin, setFilterSalaireMin] = useState("");
+  const [filterSalaireMax, setFilterSalaireMax] = useState("");
+  const [filterDebutFrom, setFilterDebutFrom] = useState("");
+  const [filterFinTo, setFilterFinTo] = useState("");
 
   const [selectedMonth, setSelectedMonth] = useState(() => {
     const now = new Date();
@@ -136,7 +147,7 @@ export default function Contrats({
   };
 
   const preparePDF = () => {
-    const rows = contracts
+    const rows = filteredContracts
       .filter((contract) => contract.statut === "En cours")
       .map((contract) => ({
         nom: getEmployeeName(contract.employeeId),
@@ -163,6 +174,81 @@ export default function Contrats({
     const endMs = new Date(`${dateFin}T00:00:00`).getTime();
     return Math.round((endMs - todayMs) / (1000 * 60 * 60 * 24));
   };
+
+  const contractSites = Array.from(
+    new Set(employees.map((e) => e.site.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const filteredContracts = contracts.filter((contract) => {
+    const emp = employees.find((e) => e.id === contract.employeeId);
+    const q = filterSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${emp?.name ?? ""} ${emp?.poste ?? ""} ${emp?.site ?? ""} ${emp?.cin ?? ""} ${contract.type} ${contract.statut}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filterEmployeeId && contract.employeeId !== filterEmployeeId) {
+      return false;
+    }
+    if (filterSite && (emp?.site ?? "") !== filterSite) return false;
+    if (filterType && contract.type !== filterType) return false;
+
+    if (filterStatut) {
+      const daysLeft =
+        contract.statut === "En cours" && contract.dateFin
+          ? getDaysRemaining(contract.dateFin)
+          : null;
+      const isExpired = Boolean(contract.dateFin) && contract.dateFin < todayStr;
+      const isExpiringSoon =
+        daysLeft !== null && daysLeft >= 0 && daysLeft <= 30;
+
+      if (filterStatut === "expiring") {
+        if (!isExpiringSoon) return false;
+      } else if (filterStatut === "expired") {
+        if (!(contract.statut === "Terminé" && isExpired)) return false;
+      } else if (contract.statut !== filterStatut) {
+        return false;
+      }
+    }
+
+    if (filterSalaireMin !== "" && contract.salaire < Number(filterSalaireMin)) {
+      return false;
+    }
+    if (filterSalaireMax !== "" && contract.salaire > Number(filterSalaireMax)) {
+      return false;
+    }
+    if (filterDebutFrom && contract.dateDebut < filterDebutFrom) {
+      return false;
+    }
+    if (filterFinTo && (!contract.dateFin || contract.dateFin > filterFinTo)) {
+      return false;
+    }
+
+    return true;
+  });
+
+  const hasFilters = Boolean(
+    filterSearch ||
+      filterEmployeeId ||
+      filterSite ||
+      filterType ||
+      filterStatut ||
+      filterSalaireMin !== "" ||
+      filterSalaireMax !== "" ||
+      filterDebutFrom ||
+      filterFinTo
+  );
+
+  function resetFilters() {
+    setFilterSearch("");
+    setFilterEmployeeId("");
+    setFilterSite("");
+    setFilterType("");
+    setFilterStatut("");
+    setFilterSalaireMin("");
+    setFilterSalaireMax("");
+    setFilterDebutFrom("");
+    setFilterFinTo("");
+  }
 
   const expiringSoonCount = contracts.filter((c) => {
     if (c.statut !== "En cours" || !c.dateFin) return false;
@@ -201,19 +287,18 @@ export default function Contrats({
         className="contrat-form no-print"
         onSubmit={(e) => void handleSubmit(e)}
       >
-        <select
+        <SearchableSelect
           value={employeeId}
-          onChange={(e) => setEmployeeId(e.target.value)}
+          onChange={setEmployeeId}
+          placeholder="Tapez un nom d'employé..."
           required
-        >
-          <option value="">Choisir un employé</option>
-
-          {employees.map((employee) => (
-            <option key={employee.id} value={employee.id}>
-              {employee.name}
-            </option>
-          ))}
-        </select>
+          options={employees.map((employee) => ({
+            value: employee.id,
+            label: employee.name,
+            sublabel: `${employee.poste}${employee.site ? ` · ${employee.site}` : ""}`,
+            keywords: `${employee.id} ${employee.cin} ${employee.poste} ${employee.site}`,
+          }))}
+        />
 
         <input
           type="number"
@@ -308,6 +393,129 @@ export default function Contrats({
         </button>
       </div>
 
+      <div className="filter-bar no-print">
+        <label className="filter-field filter-search">
+          Recherche
+          <input
+            type="search"
+            placeholder="Employé, CIN, poste, site, type..."
+            value={filterSearch}
+            onChange={(e) => setFilterSearch(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Employé
+          <SearchableSelect
+            value={filterEmployeeId}
+            onChange={setFilterEmployeeId}
+            placeholder="Tous les employés..."
+            emptyOptionLabel="Tous les employés"
+            options={employees.map((emp) => ({
+              value: emp.id,
+              label: emp.name,
+              sublabel: emp.poste || undefined,
+              keywords: `${emp.id} ${emp.cin} ${emp.poste} ${emp.site}`,
+            }))}
+          />
+        </label>
+
+        <label className="filter-field">
+          Site
+          <SearchableSelect
+            value={filterSite}
+            onChange={setFilterSite}
+            placeholder="Tous les sites..."
+            emptyOptionLabel="Tous les sites"
+            options={contractSites.map((s) => ({ value: s, label: s }))}
+          />
+        </label>
+
+        <label className="filter-field">
+          Type de contrat
+          <select
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+          >
+            <option value="">Tous les types</option>
+            <option value="CDI">CDI</option>
+            <option value="CDD">CDD</option>
+            <option value="ANAPEC">ANAPEC</option>
+            <option value="Autre">Autre</option>
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Statut / Échéance
+          <select
+            value={filterStatut}
+            onChange={(e) => setFilterStatut(e.target.value)}
+          >
+            <option value="">Tous les statuts</option>
+            <option value="En cours">En cours</option>
+            <option value="expiring">Expire bientôt (≤ 30 j)</option>
+            <option value="expired">Expiré</option>
+            <option value="Terminé">Terminé</option>
+            <option value="Résilié">Résilié</option>
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Salaire min (DH)
+          <input
+            type="number"
+            min="0"
+            placeholder="0"
+            value={filterSalaireMin}
+            onChange={(e) => setFilterSalaireMin(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Salaire max (DH)
+          <input
+            type="number"
+            min="0"
+            placeholder="Max"
+            value={filterSalaireMax}
+            onChange={(e) => setFilterSalaireMax(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Début dès le
+          <input
+            type="date"
+            value={filterDebutFrom}
+            onChange={(e) => setFilterDebutFrom(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Fin jusqu'au
+          <input
+            type="date"
+            value={filterFinTo}
+            onChange={(e) => setFilterFinTo(e.target.value)}
+          />
+        </label>
+
+        <div className="filter-bar-actions">
+          <span className="filter-count">
+            {filteredContracts.length} / {contracts.length} contrat(s)
+          </span>
+          {hasFilters && (
+            <button
+              type="button"
+              className="filter-reset-btn"
+              onClick={resetFilters}
+            >
+              Réinitialiser
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Tableau normal écran */}
       <div className="table-container contrats-screen-table no-print">
         <table>
@@ -324,7 +532,7 @@ export default function Contrats({
           </thead>
 
           <tbody>
-            {contracts.map((contract) => {
+            {filteredContracts.map((contract) => {
               const daysLeft =
                 contract.statut === "En cours" && contract.dateFin
                   ? getDaysRemaining(contract.dateFin)
@@ -390,10 +598,12 @@ export default function Contrats({
               );
             })}
 
-            {contracts.length === 0 && (
+            {filteredContracts.length === 0 && (
               <tr>
                 <td colSpan={7} className="empty-table">
-                  Aucun contrat enregistré.
+                  {contracts.length === 0
+                    ? "Aucun contrat enregistré."
+                    : "Aucun contrat ne correspond aux filtres."}
                 </td>
               </tr>
             )}
@@ -441,7 +651,8 @@ export default function Contrats({
       </div>
 
       <div className="contrats-footer no-print">
-        Nombre de contrats : <strong>{contracts.length}</strong>
+        Nombre de contrats affichés : <strong>{filteredContracts.length}</strong>{" "}
+        / {contracts.length}
       </div>
     </section>
   );

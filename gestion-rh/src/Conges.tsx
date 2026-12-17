@@ -1,4 +1,5 @@
 import { useState } from "react";
+import SearchableSelect from "./SearchableSelect";
 import type { Employee, Leave } from "./types";
 
 type Props = {
@@ -27,6 +28,14 @@ export default function Conges({
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>(
     {}
   );
+
+  const [filterSearch, setFilterSearch] = useState("");
+  const [filterEmployeeId, setFilterEmployeeId] = useState("");
+  const [filterSite, setFilterSite] = useState("");
+  const [filterType, setFilterType] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterDateFrom, setFilterDateFrom] = useState("");
+  const [filterDateTo, setFilterDateTo] = useState("");
 
   async function addLeave() {
     if (!employeeId || !dateDebut || !dateFin) {
@@ -101,6 +110,57 @@ export default function Conges({
     );
   }
 
+  const leaveSites = Array.from(
+    new Set(employees.map((e) => e.site.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const leaveTypes = Array.from(
+    new Set([
+      "Congé annuel",
+      "Congé exceptionnel",
+      "Congé maladie",
+      "Congé sans solde",
+      "Autre",
+      ...leaves.map((l) => l.type.trim()).filter(Boolean),
+    ])
+  );
+
+  const filteredLeaves = leaves.filter((leave) => {
+    const emp = employees.find((e) => e.id === leave.employeeId);
+    const q = filterSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${emp?.name ?? ""} ${emp?.poste ?? ""} ${emp?.site ?? ""} ${leave.type} ${leave.motif} ${leave.commentaire} ${leave.status}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filterEmployeeId && leave.employeeId !== filterEmployeeId) return false;
+    if (filterSite && (emp?.site ?? "") !== filterSite) return false;
+    if (filterType && leave.type !== filterType) return false;
+    if (filterStatus && leave.status !== filterStatus) return false;
+    if (filterDateFrom && leave.dateFin < filterDateFrom) return false;
+    if (filterDateTo && leave.dateDebut > filterDateTo) return false;
+    return true;
+  });
+
+  const hasFilters = Boolean(
+    filterSearch ||
+      filterEmployeeId ||
+      filterSite ||
+      filterType ||
+      filterStatus ||
+      filterDateFrom ||
+      filterDateTo
+  );
+
+  function resetFilters() {
+    setFilterSearch("");
+    setFilterEmployeeId("");
+    setFilterSite("");
+    setFilterType("");
+    setFilterStatus("");
+    setFilterDateFrom("");
+    setFilterDateTo("");
+  }
+
   return (
     <section className="panel">
       <div className="panel-header">
@@ -115,19 +175,19 @@ export default function Conges({
 
         <label>
           Employé *
-          <select
+          <SearchableSelect
             value={employeeId}
-            onChange={(e) => setEmployeeId(e.target.value)}
-          >
-            <option value="">Choisir un employé</option>
-            {employees
+            onChange={setEmployeeId}
+            placeholder="Tapez un nom d'employé..."
+            options={employees
               .filter((employee) => employee.status === "Actif")
-              .map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.name} — {employee.id.slice(0, 8)}
-                </option>
-              ))}
-          </select>
+              .map((employee) => ({
+                value: employee.id,
+                label: employee.name,
+                sublabel: `${employee.poste}${employee.site ? ` · ${employee.site}` : ""}`,
+                keywords: `${employee.id} ${employee.cin} ${employee.poste} ${employee.site}`,
+              }))}
+          />
         </label>
 
         <label>
@@ -178,6 +238,106 @@ export default function Conges({
       <div className="table-wrap">
         <h3>Liste des demandes</h3>
 
+        <div className="filter-bar">
+          <label className="filter-field filter-search">
+            Recherche
+            <input
+              type="search"
+              placeholder="Employé, poste, site, motif, commentaire RH..."
+              value={filterSearch}
+              onChange={(e) => setFilterSearch(e.target.value)}
+            />
+          </label>
+
+          <label className="filter-field">
+            Employé
+            <SearchableSelect
+              value={filterEmployeeId}
+              onChange={setFilterEmployeeId}
+              placeholder="Tous les employés..."
+              emptyOptionLabel="Tous les employés"
+              options={employees.map((emp) => ({
+                value: emp.id,
+                label: emp.name,
+                sublabel: emp.poste || undefined,
+                keywords: `${emp.id} ${emp.cin} ${emp.poste} ${emp.site}`,
+              }))}
+            />
+          </label>
+
+          <label className="filter-field">
+            Site
+            <SearchableSelect
+              value={filterSite}
+              onChange={setFilterSite}
+              placeholder="Tous les sites..."
+              emptyOptionLabel="Tous les sites"
+              options={leaveSites.map((s) => ({ value: s, label: s }))}
+            />
+          </label>
+
+          <label className="filter-field">
+            Type de congé
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+            >
+              <option value="">Tous les types</option>
+              {leaveTypes.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="filter-field">
+            Statut
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+            >
+              <option value="">Tous les statuts</option>
+              <option value="En attente">En attente</option>
+              <option value="Accepté">Accepté</option>
+              <option value="Refusé">Refusé</option>
+            </select>
+          </label>
+
+          <label className="filter-field">
+            Période du
+            <input
+              type="date"
+              value={filterDateFrom}
+              onChange={(e) => setFilterDateFrom(e.target.value)}
+            />
+          </label>
+
+          <label className="filter-field">
+            Au
+            <input
+              type="date"
+              value={filterDateTo}
+              onChange={(e) => setFilterDateTo(e.target.value)}
+            />
+          </label>
+
+          <div className="filter-bar-actions">
+            <span className="filter-count">
+              {filteredLeaves.length} / {leaves.length} demande(s)
+            </span>
+            {hasFilters && (
+              <button
+                type="button"
+                className="filter-reset-btn"
+                onClick={resetFilters}
+              >
+                Réinitialiser
+              </button>
+            )}
+          </div>
+        </div>
+
         <table>
           <thead>
             <tr>
@@ -193,14 +353,16 @@ export default function Conges({
           </thead>
 
           <tbody>
-            {leaves.length === 0 ? (
+            {filteredLeaves.length === 0 ? (
               <tr>
                 <td colSpan={8} className="empty-table">
-                  Aucune demande de congé.
+                  {leaves.length === 0
+                    ? "Aucune demande de congé."
+                    : "Aucune demande ne correspond aux filtres."}
                 </td>
               </tr>
             ) : (
-              leaves.map((leave) => (
+              filteredLeaves.map((leave) => (
                 <tr key={leave.id}>
                   <td>
                     <strong>{employeeName(leave.employeeId)}</strong>

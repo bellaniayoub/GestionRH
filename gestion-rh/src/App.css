@@ -2430,3 +2430,206 @@ tbody tr:hover {
   background: var(--rh-border);
   color: var(--rh-text-strong);
 }
+
+/* ===== MULTI-CRITERIA FILTER BAR ===== */
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  padding: 14px 16px;
+  margin: 16px 0 20px;
+  background: var(--rh-surface-muted);
+  border: 1px solid var(--rh-border);
+  border-radius: 12px;
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 165px;
+  min-width: 145px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rh-text-muted);
+}
+
+.filter-field.filter-search {
+  flex: 2 1 240px;
+  min-width: 200px;
+}
+
+.filter-field input,
+.filter-field select {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--rh-border-strong);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--rh-text-strong);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.filter-field input:focus,
+.filter-field select:focus {
+  border-color: var(--rh-primary);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.filter-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.filter-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rh-text-muted);
+  white-space: nowrap;
+}
+
+.filter-reset-btn {
+  padding: 9px 14px;
+  border: 1px solid var(--rh-border-strong);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--rh-text-strong);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.filter-reset-btn:hover {
+  background: var(--rh-primary-tint);
+  border-color: var(--rh-primary);
+  color: var(--rh-primary-dark);
+}
+
+@media print {
+  .filter-bar {
+    display: none !important;
+  }
+}
+
+/* ===== SEARCHABLE AUTOCOMPLETE SELECT ===== */
+
+.searchable-select {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.searchable-select .searchable-select-validator {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+}
+
+.searchable-select .searchable-select-input {
+  width: 100%;
+  padding-right: 32px !important;
+}
+
+.searchable-select .searchable-select-clear,
+.searchable-select .searchable-select-chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 50%;
+  background: transparent !important;
+  color: var(--rh-text-muted) !important;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.searchable-select .searchable-select-chevron {
+  pointer-events: none;
+  font-size: 12px;
+}
+
+.searchable-select .searchable-select-clear:hover {
+  background: var(--rh-border) !important;
+  color: var(--rh-text-strong) !important;
+}
+
+.searchable-select-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: #ffffff;
+  border: 1px solid var(--rh-border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.searchable-select-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--rh-text-strong);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.searchable-select-option.is-highlighted {
+  background: var(--rh-primary-tint);
+  color: var(--rh-primary-dark);
+}
+
+.searchable-select-option.is-selected {
+  font-weight: 700;
+}
+
+.searchable-select-option.is-empty-option {
+  color: var(--rh-text-muted);
+  border-bottom: 1px solid var(--rh-border);
+  border-radius: 7px 7px 0 0;
+  margin-bottom: 2px;
+}
+
+.searchable-select-option-sub {
+  color: var(--rh-text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.searchable-select-empty {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--rh-text-muted);
+  text-align: center;
+}

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import SearchableSelect from "./SearchableSelect";
 import type { Contract, Employee, Leave, Site } from "./types";
 
 type EmployeesProps = {
@@ -38,6 +39,15 @@ export default function Employees({
 }: EmployeesProps) {
   const [todayStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [search, setSearch] = useState("");
+  const [filterPoste, setFilterPoste] = useState("");
+  const [filterSite, setFilterSite] = useState("");
+  const [filterContrat, setFilterContrat] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterContractState, setFilterContractState] = useState("");
+  const [filterEmbaucheFrom, setFilterEmbaucheFrom] = useState("");
+  const [filterEmbaucheTo, setFilterEmbaucheTo] = useState("");
+  const [filterSalaireMin, setFilterSalaireMin] = useState("");
+  const [filterSalaireMax, setFilterSalaireMax] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Employee | null>(null);
@@ -104,16 +114,106 @@ export default function Employees({
     return null;
   }
 
-  const filteredEmployees = employees.filter((employee) => {
-    const value = search.toLowerCase();
+  const posteOptions = Array.from(
+    new Set(employees.map((e) => e.poste.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
 
-    return (
-      employee.name.toLowerCase().includes(value) ||
-      employee.cin.toLowerCase().includes(value) ||
-      employee.poste.toLowerCase().includes(value) ||
-      employee.site.toLowerCase().includes(value)
-    );
+  const siteOptions = Array.from(
+    new Set([
+      ...sites.map((s) => s.name.trim()).filter(Boolean),
+      ...employees.map((e) => e.site.trim()).filter(Boolean),
+    ])
+  ).sort((a, b) => a.localeCompare(b));
+
+  const contratOptions = Array.from(
+    new Set([
+      "ANAPEC",
+      "CDD",
+      "CDI",
+      "Sans contrat",
+      ...employees.map((e) => (e.contrat || "Sans contrat").trim()),
+    ])
+  );
+
+  const filteredEmployees = employees.filter((employee) => {
+    const value = search.trim().toLowerCase();
+    if (value) {
+      const hay = `${employee.id} ${employee.name} ${employee.cin} ${employee.telephone} ${employee.poste} ${employee.site} ${employee.contrat} ${employee.adresse} ${employee.observations} ${employee.motifSortie ?? ""}`.toLowerCase();
+      if (!hay.includes(value)) return false;
+    }
+
+    if (filterPoste && employee.poste !== filterPoste) return false;
+
+    if (filterSite === "__none__") {
+      if (employee.site.trim() !== "") return false;
+    } else if (filterSite && employee.site !== filterSite) {
+      return false;
+    }
+
+    if (filterContrat && (employee.contrat || "Sans contrat") !== filterContrat) {
+      return false;
+    }
+
+    if (filterStatus && getDisplayStatus(employee) !== filterStatus) {
+      return false;
+    }
+
+    if (filterContractState) {
+      const badge = getContractBadge(employee);
+      const isExpiringSoon =
+        badge?.className === "status-other";
+      const isExpired =
+        badge?.label === "Contrat expiré";
+      const hasValidContract =
+        (employee.contrat || "Sans contrat") !== "Sans contrat" && !isExpired;
+
+      if (filterContractState === "expiring" && !isExpiringSoon) return false;
+      if (filterContractState === "expired" && !isExpired) return false;
+      if (filterContractState === "valid" && !hasValidContract) return false;
+    }
+
+    if (filterEmbaucheFrom && (!employee.dateEmbauche || employee.dateEmbauche < filterEmbaucheFrom)) {
+      return false;
+    }
+    if (filterEmbaucheTo && (!employee.dateEmbauche || employee.dateEmbauche > filterEmbaucheTo)) {
+      return false;
+    }
+
+    if (filterSalaireMin !== "" && Number(employee.salaire) < Number(filterSalaireMin)) {
+      return false;
+    }
+    if (filterSalaireMax !== "" && Number(employee.salaire) > Number(filterSalaireMax)) {
+      return false;
+    }
+
+    return true;
   });
+
+  const hasFilters = Boolean(
+    search ||
+      filterPoste ||
+      filterSite ||
+      filterContrat ||
+      filterStatus ||
+      filterContractState ||
+      filterEmbaucheFrom ||
+      filterEmbaucheTo ||
+      filterSalaireMin !== "" ||
+      filterSalaireMax !== ""
+  );
+
+  function resetFilters() {
+    setSearch("");
+    setFilterPoste("");
+    setFilterSite("");
+    setFilterContrat("");
+    setFilterStatus("");
+    setFilterContractState("");
+    setFilterEmbaucheFrom("");
+    setFilterEmbaucheTo("");
+    setFilterSalaireMin("");
+    setFilterSalaireMax("");
+  }
 
   function changeField(field: keyof Employee, value: string | number) {
     setForm((previous) => {
@@ -298,16 +398,146 @@ export default function Employees({
         </button>
       </div>
 
-      {/* Search */}
-      <div className="employees-toolbar">
-        <input
-          type="text"
-          placeholder="Rechercher par nom, CIN, poste ou site..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+      {/* Filters */}
+      <div className="filter-bar">
+        <label className="filter-field filter-search">
+          Recherche globale
+          <input
+            type="search"
+            placeholder="Nom, matricule, CIN, téléphone, adresse, observations..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
 
-        <span>{filteredEmployees.length} employé(s)</span>
+        <label className="filter-field">
+          Poste
+          <select
+            value={filterPoste}
+            onChange={(e) => setFilterPoste(e.target.value)}
+          >
+            <option value="">Tous les postes</option>
+            {posteOptions.map((poste) => (
+              <option key={poste} value={poste}>
+                {poste}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Site
+          <SearchableSelect
+            value={filterSite}
+            onChange={setFilterSite}
+            placeholder="Tous les sites..."
+            emptyOptionLabel="Tous les sites"
+            options={[
+              { value: "__none__", label: "Sans site" },
+              ...siteOptions.map((siteName) => ({
+                value: siteName,
+                label: siteName,
+              })),
+            ]}
+          />
+        </label>
+
+        <label className="filter-field">
+          Type de contrat
+          <select
+            value={filterContrat}
+            onChange={(e) => setFilterContrat(e.target.value)}
+          >
+            <option value="">Tous les contrats</option>
+            {contratOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Statut
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+          >
+            <option value="">Tous les statuts</option>
+            <option value="Actif">Actif</option>
+            <option value="Congé">Congé</option>
+            <option value="Suspendu">Suspendu</option>
+            <option value="Sorti">Sorti</option>
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Alerte contrat
+          <select
+            value={filterContractState}
+            onChange={(e) => setFilterContractState(e.target.value)}
+          >
+            <option value="">Tous</option>
+            <option value="valid">Contrat valide</option>
+            <option value="expiring">Expire dans ≤ 30 j</option>
+            <option value="expired">Contrat expiré</option>
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Embauche dès le
+          <input
+            type="date"
+            value={filterEmbaucheFrom}
+            onChange={(e) => setFilterEmbaucheFrom(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Embauche jusqu'au
+          <input
+            type="date"
+            value={filterEmbaucheTo}
+            onChange={(e) => setFilterEmbaucheTo(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Salaire min (DH)
+          <input
+            type="number"
+            min="0"
+            placeholder="0"
+            value={filterSalaireMin}
+            onChange={(e) => setFilterSalaireMin(e.target.value)}
+          />
+        </label>
+
+        <label className="filter-field">
+          Salaire max (DH)
+          <input
+            type="number"
+            min="0"
+            placeholder="Max"
+            value={filterSalaireMax}
+            onChange={(e) => setFilterSalaireMax(e.target.value)}
+          />
+        </label>
+
+        <div className="filter-bar-actions">
+          <span className="filter-count">
+            {filteredEmployees.length} / {employees.length} employé(s)
+          </span>
+          {hasFilters && (
+            <button
+              type="button"
+              className="filter-reset-btn"
+              onClick={resetFilters}
+            >
+              Réinitialiser
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Employee form */}
@@ -353,17 +583,18 @@ export default function Employees({
 
               <label>
                 Site
-                <select
+                <SearchableSelect
                   value={form.site}
-                  onChange={(e) => changeField("site", e.target.value)}
-                >
-                  <option value="">Choisir un site</option>
-                  {sites.map((site) => (
-                    <option key={site.id} value={site.name}>
-                      {site.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(nextSite) => changeField("site", nextSite)}
+                  placeholder="Tapez un site..."
+                  emptyOptionLabel="Aucun site"
+                  options={sites.map((site) => ({
+                    value: site.name,
+                    label: site.name,
+                    sublabel: site.client || site.address || undefined,
+                    keywords: `${site.client} ${site.address} ${site.manager}`,
+                  }))}
+                />
               </label>
 
               <label>

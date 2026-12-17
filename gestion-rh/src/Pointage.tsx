@@ -1,4 +1,5 @@
 import { useState } from "react";
+import SearchableSelect from "./SearchableSelect";
 import type { Attendance, Employee, Leave } from "./types";
 
 export type { Attendance };
@@ -104,6 +105,11 @@ export default function Pointage({
   const [month, setMonth] = useState(() => getToday().slice(0, 7));
   const [selectedDate, setSelectedDate] = useState(() => getToday());
   const [search, setSearch] = useState("");
+  const [filterSite, setFilterSite] = useState("");
+  const [filterPoste, setFilterPoste] = useState("");
+  const [filterContrat, setFilterContrat] = useState("");
+  const [filterEmpStatus, setFilterEmpStatus] = useState("");
+  const [filterDayStatus, setFilterDayStatus] = useState("");
   const [editEmployee, setEditEmployee] = useState<string | null>(null);
 
   const activeEmployees = employees.filter(
@@ -122,11 +128,89 @@ export default function Pointage({
 
   const days = Array.from({ length: daysInMonth }, (_, index) => index + 1);
 
-  const filteredEmployees = employees.filter((employee) =>
-    `${employee.name} ${employee.site}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
+  const siteOptions = Array.from(
+    new Set(employees.map((e) => e.site.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const posteOptions = Array.from(
+    new Set(employees.map((e) => e.poste.trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const contratOptions = Array.from(
+    new Set([
+      "ANAPEC",
+      "CDD",
+      "CDI",
+      "Sans contrat",
+      ...employees.map((e) => (e.contrat || "Sans contrat").trim()),
+    ])
   );
+
+  function getDisplayEmpStatus(employee: Employee) {
+    if (employee.status === "Sorti") return "Sorti";
+    if (isOnAcceptedLeave(employee.id, selectedDate)) return "Congé";
+    return employee.status;
+  }
+
+  const filteredEmployees = employees.filter((employee) => {
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const notes = monthRecords
+        .filter((r) => r.employeeId === employee.id && r.note)
+        .map((r) => r.note)
+        .join(" ");
+      const hay = `${employee.id} ${employee.name} ${employee.cin} ${employee.poste} ${employee.site} ${employee.contrat} ${notes}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+
+    if (filterSite === "__none__") {
+      if (employee.site.trim() !== "") return false;
+    } else if (filterSite && employee.site !== filterSite) {
+      return false;
+    }
+
+    if (filterPoste && employee.poste !== filterPoste) return false;
+
+    if (filterContrat && (employee.contrat || "Sans contrat") !== filterContrat) {
+      return false;
+    }
+
+    if (filterEmpStatus && getDisplayEmpStatus(employee) !== filterEmpStatus) {
+      return false;
+    }
+
+    if (filterDayStatus) {
+      const rec = findRecord(employee.id, selectedDate);
+      const eff = getEffectiveStatus(employee, selectedDate);
+      if (filterDayStatus === "__empty__") {
+        if (eff !== undefined) return false;
+      } else if (filterDayStatus === "__overtime__") {
+        if (!rec || Number(rec.overtime) <= 0) return false;
+      } else if (eff !== filterDayStatus) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  const hasFilters = Boolean(
+    search ||
+      filterSite ||
+      filterPoste ||
+      filterContrat ||
+      filterEmpStatus ||
+      filterDayStatus
+  );
+
+  function resetFilters() {
+    setSearch("");
+    setFilterSite("");
+    setFilterPoste("");
+    setFilterContrat("");
+    setFilterEmpStatus("");
+    setFilterDayStatus("");
+  }
 
   function getDate(day: number) {
     return `${month}-${String(day).padStart(2, "0")}`;
@@ -376,6 +460,98 @@ export default function Pointage({
         <button className="add-button" onClick={() => void markAllPresent()}>
           Tous présents
         </button>
+      </div>
+
+      <div className="filter-bar no-print">
+        <label className="filter-field">
+          Site
+          <SearchableSelect
+            value={filterSite}
+            onChange={setFilterSite}
+            placeholder="Tous les sites..."
+            emptyOptionLabel="Tous les sites"
+            options={[
+              { value: "__none__", label: "Sans site" },
+              ...siteOptions.map((s) => ({ value: s, label: s })),
+            ]}
+          />
+        </label>
+
+        <label className="filter-field">
+          Poste
+          <select
+            value={filterPoste}
+            onChange={(e) => setFilterPoste(e.target.value)}
+          >
+            <option value="">Tous les postes</option>
+            {posteOptions.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Contrat
+          <select
+            value={filterContrat}
+            onChange={(e) => setFilterContrat(e.target.value)}
+          >
+            <option value="">Tous les contrats</option>
+            {contratOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Statut employé ({selectedDate})
+          <select
+            value={filterEmpStatus}
+            onChange={(e) => setFilterEmpStatus(e.target.value)}
+          >
+            <option value="">Tous les statuts</option>
+            <option value="Actif">Actif</option>
+            <option value="Congé">Congé</option>
+            <option value="Suspendu">Suspendu</option>
+            <option value="Sorti">Sorti</option>
+          </select>
+        </label>
+
+        <label className="filter-field">
+          Pointage du {selectedDate}
+          <select
+            value={filterDayStatus}
+            onChange={(e) => setFilterDayStatus(e.target.value)}
+          >
+            <option value="">Tous</option>
+            <option value="Présent">Présent (P)</option>
+            <option value="Demi-shift">Demi-shift (½)</option>
+            <option value="__overtime__">Avec shift suppl.</option>
+            <option value="Absent">Absent (A)</option>
+            <option value="Repos">Repos (R)</option>
+            <option value="Congé">Congé (C)</option>
+            <option value="__empty__">Non renseigné (—)</option>
+          </select>
+        </label>
+
+        <div className="filter-bar-actions">
+          <span className="filter-count">
+            {filteredEmployees.length} / {employees.length} employé(s)
+          </span>
+          {hasFilters && (
+            <button
+              type="button"
+              className="filter-reset-btn"
+              onClick={resetFilters}
+            >
+              Réinitialiser
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="pointage-legend">
