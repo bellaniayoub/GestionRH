@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, setStoredToken } from "./api";
+import BrandLogo from "./BrandLogo";
 import type { AuthUser } from "./types";
 
 type Props = {
@@ -40,7 +41,7 @@ export default function Login({ onSuccess }: Props) {
     <div className="auth-page">
       <div className="auth-card">
         <div className="auth-brand">
-          <div className="auth-logo">RH</div>
+          <BrandLogo size={52} className="auth-logo-svg" />
           <div>
             <h1>
               RH<span>Manager</span>

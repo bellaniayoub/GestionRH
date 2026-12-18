@@ -12,6 +12,7 @@ import {
   UnauthorizedError,
 } from "./api";
 import "./App.css";
+import BrandLogo from "./BrandLogo";
 import Conges from "./Conges";
 import Contrats from "./Contrats";
 import Employees from "./Employees";
@@ -650,8 +651,11 @@ function App() {
     <div className="app">
       <style>{printPageCss}</style>
       <aside className="sidebar no-print">
-        <h2>
-          RH<span>Manager</span>
+        <h2 className="sidebar-brand">
+          <BrandLogo size={34} className="sidebar-brand-icon" />
+          <span className="sidebar-brand-text">
+            RH<strong>Manager</strong>
+          </span>
         </h2>
         <p className="menu-label">MENU PRINCIPAL</p>
 

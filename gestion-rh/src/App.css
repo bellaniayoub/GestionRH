@@ -48,9 +48,27 @@ button {
   letter-spacing: -0.02em;
 }
 
-.sidebar h2 span {
+.sidebar h2.sidebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sidebar h2 span.sidebar-brand-text {
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.sidebar h2 span.sidebar-brand-text strong,
+.sidebar h2 > span:not(.sidebar-brand-text) {
   color: var(--rh-accent-light);
   font-weight: 600;
+}
+
+.sidebar-brand-icon {
+  flex-shrink: 0;
+  border-radius: 9px;
+  box-shadow: 0 2px 8px rgba(4, 47, 46, 0.35);
 }
 
 .menu-label {
@@ -2226,6 +2244,12 @@ tbody tr:hover {
   align-items: center;
   gap: 14px;
   margin-bottom: 24px;
+}
+
+.auth-logo-svg {
+  flex-shrink: 0;
+  border-radius: 13px;
+  box-shadow: 0 8px 18px rgba(11, 59, 56, 0.22);
 }
 
 .auth-logo {
