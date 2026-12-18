@@ -1,5 +1,7 @@
 import os
+import re
 import time
+import unicodedata
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date as dt_date, timedelta
@@ -177,7 +179,7 @@ def _sync_contract_from_employee(db: Session, employee: models.Employee) -> None
         elif employee.date_embauche:
             db.add(
                 models.Contract(
-                    id=f"CTR-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}",
+                    id=f"CTR-{uuid.uuid4().hex[:10]}",
                     company_id=employee.company_id,
                     employee_id=employee.id,
                     salaire=employee.salaire,
@@ -1503,3 +1505,514 @@ def delete_report(
         raise HTTPException(status_code=404, detail="Rapport introuvable.")
     db.delete(report)
     db.commit()
+
+
+# =========================
+# EXCEL / BULK IMPORT
+# =========================
+
+
+def _strip_accents(value: str) -> str:
+    return "".join(
+        ch
+        for ch in unicodedata.normalize("NFKD", value)
+        if not unicodedata.combining(ch)
+    ).lower().strip()
+
+
+def _normalize_import_date(raw: str) -> str:
+    value = (raw or "").strip()
+    if not value:
+        return ""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        dt_date.fromisoformat(value)
+        return value
+    m = re.fullmatch(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})", value)
+    if m:
+        day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        return dt_date(year, month, day).isoformat()
+    raise ValueError(f"Format de date invalide '{value}' (attendu AAAA-MM-JJ).")
+
+
+def _normalize_site_status(raw: str) -> str:
+    key = _strip_accents(raw or "actif")
+    if key in ("", "actif", "active"):
+        return "Actif"
+    if key in ("inactif", "inactive"):
+        return "Inactif"
+    raise ValueError(f"Statut de site invalide '{raw}' (attendu Actif ou Inactif).")
+
+
+def _normalize_employee_status(raw: str) -> str:
+    key = _strip_accents(raw or "actif")
+    if key in ("", "actif", "active"):
+        return "Actif"
+    if key in ("conge", "en conge"):
+        return "Congé"
+    if key in ("suspendu", "suspendue"):
+        return "Suspendu"
+    if key in ("sorti", "sortie"):
+        return "Sorti"
+    raise ValueError(
+        f"Statut employé invalide '{raw}' (attendu Actif, Congé, Suspendu ou Sorti)."
+    )
+
+
+def _normalize_employee_contrat(raw: str) -> str:
+    key = _strip_accents(raw or "sans contrat")
+    if key in ("", "sans contrat", "aucun", "none"):
+        return "Sans contrat"
+    if key == "cdi":
+        return "CDI"
+    if key == "cdd":
+        return "CDD"
+    if key == "anapec":
+        return "ANAPEC"
+    if key == "autre":
+        return "Autre"
+    raise ValueError(
+        f"Type de contrat invalide '{raw}' (attendu CDI, CDD, ANAPEC, Sans contrat ou Autre)."
+    )
+
+
+def _normalize_contract_type(raw: str) -> str:
+    key = _strip_accents(raw or "")
+    if key == "cdi":
+        return "CDI"
+    if key == "cdd":
+        return "CDD"
+    if key == "anapec":
+        return "ANAPEC"
+    if key == "autre":
+        return "Autre"
+    raise ValueError(
+        f"Type de contrat invalide '{raw}' (attendu CDI, CDD, ANAPEC ou Autre)."
+    )
+
+
+def _normalize_contract_status(raw: str) -> str:
+    key = _strip_accents(raw or "en cours")
+    if key in ("", "en cours", "actif"):
+        return "En cours"
+    if key in ("resilie", "annule"):
+        return "Résilié"
+    if key in ("termine", "expire"):
+        return "Terminé"
+    raise ValueError(
+        f"Statut de contrat invalide '{raw}' (attendu En cours, Terminé ou Résilié)."
+    )
+
+
+@app.post("/api/import/sites", response_model=schemas.ImportResultOut)
+def import_sites(
+    payload: schemas.SiteImportRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    existing_sites = (
+        db.query(models.Site)
+        .filter(models.Site.company_id == current_user.company_id)
+        .all()
+    )
+    by_name = {s.name.strip().lower(): s for s in existing_sites}
+
+    created = 0
+    updated = 0
+    skipped = 0
+    errors: List[schemas.ImportRowError] = []
+
+    for idx, row in enumerate(payload.rows, start=2):
+        row_num = row.row_number or idx
+        name = (row.name or "").strip()
+        if not name:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num, message="Le nom du site (nom / name) est obligatoire."
+                )
+            )
+            continue
+
+        try:
+            site_status = _normalize_site_status(row.status)
+        except ValueError as exc:
+            errors.append(schemas.ImportRowError(row=row_num, message=str(exc)))
+            continue
+
+        key = name.lower()
+        existing = by_name.get(key)
+        if existing:
+            if payload.update_existing:
+                existing.name = name
+                existing.client = (row.client or "").strip()
+                existing.address = (row.address or "").strip()
+                existing.manager = (row.manager or "").strip()
+                existing.status = site_status
+                updated += 1
+            else:
+                skipped += 1
+            continue
+
+        site = models.Site(
+            id=f"SITE{uuid.uuid4().hex[:6].upper()}",
+            company_id=current_user.company_id,
+            name=name,
+            client=(row.client or "").strip(),
+            address=(row.address or "").strip(),
+            manager=(row.manager or "").strip(),
+            status=site_status,
+        )
+        db.add(site)
+        by_name[key] = site
+        created += 1
+
+    db.commit()
+    return schemas.ImportResultOut(
+        created=created, updated=updated, skipped=skipped, errors=errors
+    )
+
+
+@app.post("/api/import/employees", response_model=schemas.ImportResultOut)
+def import_employees(
+    payload: schemas.EmployeeImportRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    existing_employees = (
+        db.query(models.Employee)
+        .filter(models.Employee.company_id == current_user.company_id)
+        .all()
+    )
+    by_cin = {
+        e.cin.strip().lower(): e for e in existing_employees if e.cin.strip()
+    }
+    by_name = {
+        e.name.strip().lower(): e for e in existing_employees if e.name.strip()
+    }
+
+    existing_sites = (
+        db.query(models.Site)
+        .filter(models.Site.company_id == current_user.company_id)
+        .all()
+    )
+    sites_by_lower = {s.name.strip().lower(): s.name for s in existing_sites}
+
+    created = 0
+    updated = 0
+    skipped = 0
+    errors: List[schemas.ImportRowError] = []
+
+    for idx, row in enumerate(payload.rows, start=2):
+        row_num = row.row_number or idx
+        name = (row.name or "").strip()
+        if not name:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num,
+                    message="Le nom complet de l'employé (nom / name) est obligatoire.",
+                )
+            )
+            continue
+
+        try:
+            emp_status = _normalize_employee_status(row.status)
+            emp_contrat = _normalize_employee_contrat(row.contrat)
+            date_embauche = _normalize_import_date(row.date_embauche)
+            date_fin_raw = _normalize_import_date(row.date_fin_contrat)
+            date_sortie = (
+                _normalize_import_date(row.date_sortie)
+                if row.date_sortie
+                else None
+            )
+        except ValueError as exc:
+            errors.append(schemas.ImportRowError(row=row_num, message=str(exc)))
+            continue
+
+        if not date_embauche:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num,
+                    message="La date d'embauche (dateEmbauche) est obligatoire.",
+                )
+            )
+            continue
+
+        if row.salaire < 0:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num, message="Le salaire ne peut pas être négatif."
+                )
+            )
+            continue
+
+        effective_end = (
+            "" if emp_contrat in ("CDI", "Sans contrat") else date_fin_raw
+        )
+        if emp_contrat in ("CDD", "ANAPEC") and not effective_end:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num,
+                    message="La date de fin de contrat (dateFinContrat) est obligatoire pour CDD ou ANAPEC.",
+                )
+            )
+            continue
+        if effective_end and effective_end < date_embauche:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num,
+                    message="La date de fin de contrat doit être postérieure ou égale à la date d'embauche.",
+                )
+            )
+            continue
+
+        site_raw = (row.site or "").strip()
+        resolved_site = ""
+        if site_raw:
+            canonical_site = sites_by_lower.get(site_raw.lower())
+            if canonical_site:
+                resolved_site = canonical_site
+            elif payload.auto_create_sites:
+                new_site = models.Site(
+                    id=f"SITE{uuid.uuid4().hex[:6].upper()}",
+                    company_id=current_user.company_id,
+                    name=site_raw,
+                    client="",
+                    address="",
+                    manager="",
+                    status="Actif",
+                )
+                db.add(new_site)
+                sites_by_lower[site_raw.lower()] = site_raw
+                resolved_site = site_raw
+            else:
+                resolved_site = site_raw
+
+        cin = (row.cin or "").strip()
+        existing = None
+        if cin:
+            existing = by_cin.get(cin.lower())
+        if existing is None:
+            existing = by_name.get(name.lower())
+
+        if existing:
+            if not payload.update_existing:
+                skipped += 1
+                continue
+
+            existing.name = name
+            existing.poste = (row.poste or "").strip()
+            existing.site = resolved_site
+            existing.status = emp_status
+            existing.cin = cin
+            existing.telephone = (row.telephone or "").strip()
+            existing.date_embauche = date_embauche
+            existing.salaire = float(row.salaire)
+            existing.contrat = emp_contrat
+            existing.date_fin_contrat = effective_end
+            existing.adresse = (row.adresse or "").strip()
+            existing.observations = (row.observations or "").strip()
+            existing.date_sortie = date_sortie
+            existing.motif_sortie = (
+                (row.motif_sortie or "").strip() if row.motif_sortie else None
+            )
+            db.flush()
+            _sync_contract_from_employee(db, existing)
+            updated += 1
+            continue
+
+        employee = models.Employee(
+            id=str(uuid.uuid4()),
+            company_id=current_user.company_id,
+            name=name,
+            poste=(row.poste or "").strip(),
+            site=resolved_site,
+            status=emp_status,
+            cin=cin,
+            telephone=(row.telephone or "").strip(),
+            date_embauche=date_embauche,
+            salaire=float(row.salaire),
+            contrat=emp_contrat,
+            date_fin_contrat=effective_end,
+            adresse=(row.adresse or "").strip(),
+            observations=(row.observations or "").strip(),
+            date_sortie=date_sortie,
+            motif_sortie=(
+                (row.motif_sortie or "").strip() if row.motif_sortie else None
+            ),
+        )
+        db.add(employee)
+        db.flush()
+        _sync_contract_from_employee(db, employee)
+        if cin:
+            by_cin[cin.lower()] = employee
+        by_name[name.lower()] = employee
+        created += 1
+
+    db.commit()
+    return schemas.ImportResultOut(
+        created=created, updated=updated, skipped=skipped, errors=errors
+    )
+
+
+@app.post("/api/import/contracts", response_model=schemas.ImportResultOut)
+def import_contracts(
+    payload: schemas.ContractImportRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    company_employees = (
+        db.query(models.Employee)
+        .filter(models.Employee.company_id == current_user.company_id)
+        .all()
+    )
+    by_id = {e.id: e for e in company_employees}
+    by_cin = {e.cin.strip().lower(): e for e in company_employees if e.cin.strip()}
+    by_name: dict[str, List[models.Employee]] = {}
+    for emp in company_employees:
+        key = emp.name.strip().lower()
+        if key:
+            by_name.setdefault(key, []).append(emp)
+
+    existing_contracts = (
+        db.query(models.Contract)
+        .filter(models.Contract.company_id == current_user.company_id)
+        .all()
+    )
+    contracts_by_key = {
+        (c.employee_id, c.type, c.date_debut): c for c in existing_contracts
+    }
+
+    today_str = dt_date.today().isoformat()
+    created = 0
+    updated = 0
+    skipped = 0
+    errors: List[schemas.ImportRowError] = []
+    affected_employee_ids: set[str] = set()
+
+    for idx, row in enumerate(payload.rows, start=2):
+        row_num = row.row_number or idx
+        emp = None
+        if (row.employee_id or "").strip():
+            emp = by_id.get(row.employee_id.strip())
+        if emp is None and (row.cin or "").strip():
+            emp = by_cin.get(row.cin.strip().lower())
+        if emp is None and (row.employee_name or "").strip():
+            matches = by_name.get(row.employee_name.strip().lower(), [])
+            if len(matches) == 1:
+                emp = matches[0]
+            elif len(matches) > 1:
+                errors.append(
+                    schemas.ImportRowError(
+                        row=row_num,
+                        message=f"Plusieurs employés portent le nom '{row.employee_name}'. Précisez le CIN.",
+                    )
+                )
+                continue
+
+        if emp is None:
+            ident = row.cin or row.employee_name or row.employee_id or "vide"
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num,
+                    message=f"Employé introuvable ({ident}). Importez d'abord les employés ou vérifiez le nom/CIN.",
+                )
+            )
+            continue
+
+        try:
+            contract_type = _normalize_contract_type(row.type)
+            contract_status = _normalize_contract_status(row.statut)
+            date_debut = _normalize_import_date(row.date_debut)
+            date_fin_raw = _normalize_import_date(row.date_fin)
+        except ValueError as exc:
+            errors.append(schemas.ImportRowError(row=row_num, message=str(exc)))
+            continue
+
+        if not date_debut:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num,
+                    message="La date de début (dateDebut) est obligatoire.",
+                )
+            )
+            continue
+
+        if row.salaire < 0:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num, message="Le salaire ne peut pas être négatif."
+                )
+            )
+            continue
+
+        effective_end = "" if contract_type == "CDI" else date_fin_raw
+        if contract_type in ("CDD", "ANAPEC") and not effective_end:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num,
+                    message="La date de fin (dateFin) est obligatoire pour un contrat CDD ou ANAPEC.",
+                )
+            )
+            continue
+        if effective_end and effective_end < date_debut:
+            errors.append(
+                schemas.ImportRowError(
+                    row=row_num,
+                    message="La date de fin doit être postérieure ou égale à la date de début.",
+                )
+            )
+            continue
+
+        effective_statut = (
+            "Terminé"
+            if contract_status == "En cours"
+            and effective_end
+            and effective_end < today_str
+            else contract_status
+        )
+
+        key = (emp.id, contract_type, date_debut)
+        existing = contracts_by_key.get(key)
+        if existing:
+            if not payload.update_existing:
+                skipped += 1
+                continue
+            if effective_statut == "En cours":
+                for c in contracts_by_key.values():
+                    if c.employee_id == emp.id and c.id != existing.id and c.statut == "En cours":
+                        c.statut = "Terminé"
+            existing.salaire = float(row.salaire)
+            existing.date_fin = effective_end
+            existing.statut = effective_statut
+            updated += 1
+            affected_employee_ids.add(emp.id)
+            continue
+
+        if effective_statut == "En cours":
+            for c in contracts_by_key.values():
+                if c.employee_id == emp.id and c.statut == "En cours":
+                    c.statut = "Terminé"
+
+        contract = models.Contract(
+            id=f"CTR-{uuid.uuid4().hex[:10]}",
+            company_id=current_user.company_id,
+            employee_id=emp.id,
+            salaire=float(row.salaire),
+            type=contract_type,
+            date_debut=date_debut,
+            date_fin=effective_end,
+            statut=effective_statut,
+        )
+        db.add(contract)
+        contracts_by_key[key] = contract
+        created += 1
+        affected_employee_ids.add(emp.id)
+
+    db.flush()
+    for emp_id in affected_employee_ids:
+        _sync_employee_contract_field(db, current_user.company_id, emp_id)
+
+    db.commit()
+    return schemas.ImportResultOut(
+        created=created, updated=updated, skipped=skipped, errors=errors
+    )
+

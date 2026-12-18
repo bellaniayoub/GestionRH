@@ -15,6 +15,7 @@ type Props = {
   contracts: Contract[];
   onSaveContract: (contract: Contract, isEdit: boolean) => Promise<void> | void;
   onDeleteContract: (id: string) => Promise<void> | void;
+  onOpenImport?: () => void;
 };
 
 export default function Contrats({
@@ -23,6 +24,7 @@ export default function Contrats({
   contracts,
   onSaveContract,
   onDeleteContract,
+  onOpenImport,
 }: Props) {
   const [todayStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [employeeId, setEmployeeId] = useState("");
@@ -270,6 +272,15 @@ export default function Contrats({
           <h2>Gestion des contrats</h2>
           <p>Gestion et suivi des contrats des agents.</p>
         </div>
+        {onOpenImport && (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={onOpenImport}
+          >
+            Importer Excel
+          </button>
+        )}
       </div>
 
       {(expiringSoonCount > 0 || expiredCount > 0) && (

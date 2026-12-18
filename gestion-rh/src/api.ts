@@ -6,12 +6,16 @@ import type {
   AuthResponse,
   AuthUser,
   Contract,
+  ContractImportPayloadRow,
   Employee,
+  EmployeeImportPayloadRow,
+  ImportResult,
   Leave,
   PlanningEntry,
   Remise,
   Report,
   Site,
+  SiteImportPayloadRow,
 } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
@@ -237,5 +241,29 @@ export const api = {
   deleteReport: (id: string) =>
     request<void>(`/api/reports/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    }),
+
+  // Excel Bulk Import
+  importSites: (rows: SiteImportPayloadRow[], updateExisting: boolean) =>
+    request<ImportResult>("/api/import/sites", {
+      method: "POST",
+      body: JSON.stringify({ rows, updateExisting }),
+    }),
+  importEmployees: (
+    rows: EmployeeImportPayloadRow[],
+    updateExisting: boolean,
+    autoCreateSites: boolean
+  ) =>
+    request<ImportResult>("/api/import/employees", {
+      method: "POST",
+      body: JSON.stringify({ rows, updateExisting, autoCreateSites }),
+    }),
+  importContracts: (
+    rows: ContractImportPayloadRow[],
+    updateExisting: boolean
+  ) =>
+    request<ImportResult>("/api/import/contracts", {
+      method: "POST",
+      body: JSON.stringify({ rows, updateExisting }),
     }),
 };

@@ -123,3 +123,56 @@ export type Report = {
   auteur: string;
   contenu: string;
 };
+
+export type ImportTarget = "sites" | "employees" | "contracts";
+
+export type ImportRowError = {
+  row: number;
+  message: string;
+};
+
+export type ImportResult = {
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: ImportRowError[];
+};
+
+export type SiteImportPayloadRow = {
+  rowNumber: number;
+  name: string;
+  client: string;
+  address: string;
+  manager: string;
+  status: string;
+};
+
+export type EmployeeImportPayloadRow = {
+  rowNumber: number;
+  name: string;
+  poste: string;
+  site: string;
+  status: string;
+  cin: string;
+  telephone: string;
+  dateEmbauche: string;
+  salaire: number;
+  contrat: string;
+  dateFinContrat: string;
+  adresse: string;
+  observations: string;
+  dateSortie?: string | null;
+  motifSortie?: string | null;
+};
+
+export type ContractImportPayloadRow = {
+  rowNumber: number;
+  employeeId: string;
+  cin: string;
+  employeeName: string;
+  salaire: number;
+  type: string;
+  dateDebut: string;
+  dateFin: string;
+  statut: string;
+};

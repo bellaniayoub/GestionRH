@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -232,3 +232,72 @@ class ReportCreate(ReportBase):
 
 class ReportOut(ReportBase):
     id: str
+
+
+# ===== EXCEL / BULK IMPORT =====
+class SiteImportRow(CamelModel):
+    row_number: Optional[int] = Field(None, alias="rowNumber")
+    name: str = ""
+    client: str = ""
+    address: str = ""
+    manager: str = ""
+    status: str = "Actif"
+
+
+class SiteImportRequest(CamelModel):
+    rows: List[SiteImportRow] = Field(..., max_length=1000)
+    update_existing: bool = Field(False, alias="updateExisting")
+
+
+class EmployeeImportRow(CamelModel):
+    row_number: Optional[int] = Field(None, alias="rowNumber")
+    name: str = ""
+    poste: str = ""
+    site: str = ""
+    status: str = "Actif"
+    cin: str = ""
+    telephone: str = ""
+    date_embauche: str = Field("", alias="dateEmbauche")
+    salaire: float = 0.0
+    contrat: str = "Sans contrat"
+    date_fin_contrat: str = Field("", alias="dateFinContrat")
+    adresse: str = ""
+    observations: str = ""
+    date_sortie: Optional[str] = Field(None, alias="dateSortie")
+    motif_sortie: Optional[str] = Field(None, alias="motifSortie")
+
+
+class EmployeeImportRequest(CamelModel):
+    rows: List[EmployeeImportRow] = Field(..., max_length=1000)
+    update_existing: bool = Field(False, alias="updateExisting")
+    auto_create_sites: bool = Field(True, alias="autoCreateSites")
+
+
+class ContractImportRow(CamelModel):
+    row_number: Optional[int] = Field(None, alias="rowNumber")
+    employee_id: str = Field("", alias="employeeId")
+    cin: str = ""
+    employee_name: str = Field("", alias="employeeName")
+    salaire: float = 0.0
+    type: str = "CDI"
+    date_debut: str = Field("", alias="dateDebut")
+    date_fin: str = Field("", alias="dateFin")
+    statut: str = "En cours"
+
+
+class ContractImportRequest(CamelModel):
+    rows: List[ContractImportRow] = Field(..., max_length=1000)
+    update_existing: bool = Field(False, alias="updateExisting")
+
+
+class ImportRowError(CamelModel):
+    row: int
+    message: str
+
+
+class ImportResultOut(CamelModel):
+    created: int
+    updated: int
+    skipped: int
+    errors: List[ImportRowError]
+

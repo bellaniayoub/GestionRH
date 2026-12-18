@@ -16,6 +16,7 @@ import BrandLogo from "./BrandLogo";
 import Conges from "./Conges";
 import Contrats from "./Contrats";
 import Employees from "./Employees";
+import ExcelImportModal from "./ExcelImportModal";
 import Login from "./Login";
 import Paie from "./Paie";
 import Planning from "./Planning";
@@ -29,6 +30,7 @@ import type {
   AuthUser,
   Contract,
   Employee,
+  ImportTarget,
   Leave,
   PlanningEntry,
   Remise,
@@ -83,6 +85,7 @@ function App() {
   const [dashSite, setDashSite] = useState("");
   const [dashContrat, setDashContrat] = useState("");
   const [dashStatus, setDashStatus] = useState("");
+  const [importTarget, setImportTarget] = useState<ImportTarget | null>(null);
 
   const handleLogout = useCallback(() => {
     clearStoredToken();
@@ -880,18 +883,64 @@ function App() {
               </div>
             </section>
 
+            {(employees.length === 0 || sites.length === 0) && (
+              <section className="panel cold-start-card">
+                <div>
+                  <h2>Démarrage rapide — Importer vos fichiers Excel</h2>
+                  <p>
+                    Votre espace est encore vide. Importez rapidement vos{" "}
+                    <strong>Sites</strong>, <strong>Employés</strong> et{" "}
+                    <strong>Contrats</strong> depuis Excel (.xlsx, .xls, .csv)
+                    avec modèles téléchargeables et guide des colonnes.
+                  </p>
+                </div>
+                <div className="cold-start-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setImportTarget("sites")}
+                  >
+                    1. Importer Sites
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => setImportTarget("employees")}
+                  >
+                    2. Importer Employés
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setImportTarget("contracts")}
+                  >
+                    3. Importer Contrats
+                  </button>
+                </div>
+              </section>
+            )}
+
             <section className="panel">
               <div className="panel-header">
                 <div>
                   <h2>Liste des employés</h2>
                   <p>Suivi de votre personnel</p>
                 </div>
-                <button
-                  className="add-button"
-                  onClick={() => setActive("Employés")}
-                >
-                  Gérer les employés →
-                </button>
+                <div className="header-actions-group">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setImportTarget("employees")}
+                  >
+                    Importer Excel
+                  </button>
+                  <button
+                    className="add-button"
+                    onClick={() => setActive("Employés")}
+                  >
+                    Gérer les employés →
+                  </button>
+                </div>
               </div>
 
               <div className="filter-bar">
@@ -1043,6 +1092,7 @@ function App() {
             onAdd={addEmployee}
             onUpdate={updateEmployee}
             onDelete={deleteEmployee}
+            onOpenImport={() => setImportTarget("employees")}
           />
         )}
 
@@ -1053,6 +1103,7 @@ function App() {
             onAdd={addSite}
             onUpdate={updateSite}
             onDelete={deleteSite}
+            onOpenImport={() => setImportTarget("sites")}
           />
         )}
 
@@ -1106,6 +1157,7 @@ function App() {
             contracts={contracts}
             onSaveContract={saveContract}
             onDeleteContract={deleteContract}
+            onOpenImport={() => setImportTarget("contracts")}
           />
         )}
 
@@ -1121,6 +1173,14 @@ function App() {
           <UsersAdmin currentUserId={user.id} />
         )}
       </main>
+
+      {importTarget && (
+        <ExcelImportModal
+          initialTarget={importTarget}
+          onClose={() => setImportTarget(null)}
+          onImported={fetchAllData}
+        />
+      )}
     </div>
   );
 }

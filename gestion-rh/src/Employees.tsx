@@ -10,6 +10,7 @@ type EmployeesProps = {
   onAdd: (employee: Employee) => Promise<void> | void;
   onUpdate: (employee: Employee) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
+  onOpenImport?: () => void;
 };
 
 const emptyEmployee: Employee = {
@@ -36,6 +37,7 @@ export default function Employees({
   onAdd,
   onUpdate,
   onDelete,
+  onOpenImport,
 }: EmployeesProps) {
   const [todayStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [search, setSearch] = useState("");
@@ -393,9 +395,20 @@ export default function Employees({
           <p>Gestion des informations et du personnel</p>
         </div>
 
-        <button className="primary-button" onClick={startAdd}>
-          + Ajouter un employé
-        </button>
+        <div className="header-actions-group">
+          {onOpenImport && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={onOpenImport}
+            >
+              Importer Excel
+            </button>
+          )}
+          <button className="primary-button" onClick={startAdd}>
+            + Ajouter un employé
+          </button>
+        </div>
       </div>
 
       {/* Filters */}

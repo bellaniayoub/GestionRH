@@ -7,6 +7,7 @@ type Props = {
   onAdd: (site: Site) => Promise<void> | void;
   onUpdate: (site: Site) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
+  onOpenImport?: () => void;
 };
 
 const emptySite: Site = {
@@ -24,6 +25,7 @@ export default function Sites({
   onAdd,
   onUpdate,
   onDelete,
+  onOpenImport,
 }: Props) {
   const [search, setSearch] = useState("");
   const [filterClient, setFilterClient] = useState("");
@@ -158,9 +160,20 @@ export default function Sites({
           <h2>Gestion des sites</h2>
           <p>{sites.length} sites enregistrés</p>
         </div>
-        <button className="add-button" onClick={startAdd}>
-          + Nouveau site
-        </button>
+        <div className="header-actions-group">
+          {onOpenImport && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={onOpenImport}
+            >
+              Importer Excel
+            </button>
+          )}
+          <button className="add-button" onClick={startAdd}>
+            + Nouveau site
+          </button>
+        </div>
       </div>
 
       {showForm && (
