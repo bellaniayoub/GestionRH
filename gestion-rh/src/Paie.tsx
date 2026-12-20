@@ -1,4 +1,5 @@
 import { useState } from "react";
+import * as XLSX from "xlsx";
 import { getWorkedDayValue } from "./Pointage";
 import SearchableSelect from "./SearchableSelect";
 import type { Attendance, Employee, Remise } from "./types";
@@ -239,6 +240,178 @@ export default function Paie({
     month: "long",
     year: "numeric",
   });
+
+  function exportExcel() {
+    if (filteredPayroll.length === 0) {
+      alert("Aucune donnée de paie à exporter.");
+      return;
+    }
+
+    const round2 = (n: number) => Number(n.toFixed(2));
+    const wb = XLSX.utils.book_new();
+
+    const makeSheet = (rows: (string | number)[][]) => {
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      const colCount = Math.max(...rows.map((r) => r.length));
+      ws["!cols"] = Array.from({ length: colCount }, (_, colIdx) => {
+        const maxLen = rows.reduce((max, r) => {
+          const val = r[colIdx];
+          return Math.max(max, val !== undefined && val !== null ? String(val).length : 0);
+        }, 10);
+        return { wch: Math.min(maxLen + 4, 38) };
+      });
+      return ws;
+    };
+
+    // Sheet 1: Récapitulatif général
+    const summaryRows: (string | number)[][] = [
+      [`ÉTAT DE PAIE — ${monthLabel.toUpperCase()}`],
+      [useRemises ? "Remises appliquées sur le net à payer" : "Remises non appliquées au net à payer"],
+      [],
+      [
+        "Nom et prénom",
+        "CIN",
+        "Poste",
+        "Site",
+        "Type de contrat",
+        "Statut",
+        "Salaire de base (DH)",
+        "Jours travaillés",
+        "Jours repos",
+        "Salaire calculé (DH)",
+        "Remises (DH)",
+        "Net à payer (DH)",
+      ],
+      ...filteredPayroll.map((emp) => [
+        emp.name,
+        emp.cin || "",
+        emp.poste || "",
+        emp.site || "Sans site",
+        emp.contractType,
+        emp.status,
+        round2(emp.baseSalary),
+        round2(emp.workedDays),
+        emp.reposDays,
+        round2(emp.calculatedSalary),
+        round2(emp.totalRemises),
+        round2(emp.netSalary),
+      ]),
+      [
+        "TOTAL",
+        "",
+        "",
+        "",
+        "",
+        "",
+        round2(filteredPayroll.reduce((s, e) => s + e.baseSalary, 0)),
+        round2(filteredPayroll.reduce((s, e) => s + e.workedDays, 0)),
+        filteredPayroll.reduce((s, e) => s + e.reposDays, 0),
+        round2(totalBrut),
+        round2(totalRemises),
+        round2(totalNet),
+      ],
+    ];
+    XLSX.utils.book_append_sheet(wb, makeSheet(summaryRows), "Récapitulatif");
+
+    // Sheet 2: Employés avec contrat
+    const contractedRows: (string | number)[][] = [
+      [`EMPLOYÉS AVEC CONTRAT — ${monthLabel.toUpperCase()}`],
+      [],
+      [
+        "Nom et prénom",
+        "Site",
+        "Type contrat",
+        "Jours travaillés",
+        "Salaire calculé (DH)",
+        "Remises (DH)",
+        "Net à payer (DH)",
+      ],
+      ...contractedEmployees.map((emp) => [
+        emp.name,
+        emp.site || "Sans site",
+        emp.contractType,
+        round2(emp.workedDays),
+        round2(emp.calculatedSalary),
+        round2(emp.totalRemises),
+        round2(emp.netSalary),
+      ]),
+      [
+        "TOTAL",
+        "",
+        "",
+        round2(contractedEmployees.reduce((s, e) => s + e.workedDays, 0)),
+        round2(contractedEmployees.reduce((s, e) => s + e.calculatedSalary, 0)),
+        round2(contractedEmployees.reduce((s, e) => s + e.totalRemises, 0)),
+        round2(contractedEmployees.reduce((s, e) => s + e.netSalary, 0)),
+      ],
+    ];
+    XLSX.utils.book_append_sheet(wb, makeSheet(contractedRows), "Avec contrat");
+
+    // Sheet 3: Employés sans contrat
+    const nonContractedRows: (string | number)[][] = [
+      [`EMPLOYÉS SANS CONTRAT — ${monthLabel.toUpperCase()}`],
+      [],
+      [
+        "Nom et prénom",
+        "Site",
+        "Salaire de base (DH)",
+        "Jours travaillés",
+        "Jours repos",
+        "Salaire calculé (DH)",
+        "Remises (DH)",
+        "Net à payer (DH)",
+        "Signature",
+      ],
+      ...nonContractedEmployees.map((emp) => [
+        emp.name,
+        emp.site || "Sans site",
+        round2(emp.baseSalary),
+        round2(emp.workedDays),
+        emp.reposDays,
+        round2(emp.calculatedSalary),
+        round2(emp.totalRemises),
+        round2(emp.netSalary),
+        "",
+      ]),
+      [
+        "TOTAL",
+        "",
+        round2(nonContractedEmployees.reduce((s, e) => s + e.baseSalary, 0)),
+        round2(nonContractedEmployees.reduce((s, e) => s + e.workedDays, 0)),
+        nonContractedEmployees.reduce((s, e) => s + e.reposDays, 0),
+        round2(nonContractedEmployees.reduce((s, e) => s + e.calculatedSalary, 0)),
+        round2(nonContractedEmployees.reduce((s, e) => s + e.totalRemises, 0)),
+        round2(nonContractedEmployees.reduce((s, e) => s + e.netSalary, 0)),
+        "",
+      ],
+    ];
+    XLSX.utils.book_append_sheet(wb, makeSheet(nonContractedRows), "Sans contrat");
+
+    // Sheet 4: Remises
+    const remiseRows: (string | number)[][] = [
+      [`REMISES ET RETENUES — ${monthLabel.toUpperCase()}`],
+      [],
+      ["Employé", "Type", "Motif", "Montant (DH)"],
+      ...filteredRemises.map((r) => {
+        const emp = employees.find((item) => item.id === r.employeeId);
+        return [
+          emp?.name ?? "Employé inconnu",
+          r.type,
+          r.motif,
+          round2(r.montant),
+        ];
+      }),
+      [
+        "TOTAL",
+        "",
+        "",
+        round2(filteredRemises.reduce((s, r) => s + r.montant, 0)),
+      ],
+    ];
+    XLSX.utils.book_append_sheet(wb, makeSheet(remiseRows), "Remises");
+
+    XLSX.writeFile(wb, `etat_paie_${month}.xlsx`);
+  }
 
   return (
     <section className="panel paie-panel">
@@ -591,13 +764,23 @@ export default function Paie({
           </table>
         </div>
 
-        <button
-          type="button"
-          className="paie-pdf-button"
-          onClick={() => window.print()}
-        >
-          Exporter le récapitulatif PDF
-        </button>
+        <div className="paie-export-actions">
+          <button
+            type="button"
+            className="paie-pdf-button"
+            onClick={() => window.print()}
+          >
+            Exporter le récapitulatif PDF
+          </button>
+
+          <button
+            type="button"
+            className="paie-excel-button"
+            onClick={exportExcel}
+          >
+            Exporter en Excel (.xlsx)
+          </button>
+        </div>
       </div>
 
       {/* Document destiné à l'impression PDF */}

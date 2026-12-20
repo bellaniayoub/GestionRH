@@ -1579,18 +1579,36 @@ tbody tr:hover {
   color: var(--rh-text-strong);
 }
 
-.paie-pdf-button {
+.paie-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 24px;
+}
+
+.paie-pdf-button,
+.paie-excel-button {
   padding: 12px 20px;
-  background: var(--rh-primary-dark);
-  color: #ffffff;
   border: none;
   border-radius: 8px;
   font-weight: 600;
+  color: #ffffff;
+}
+
+.paie-pdf-button {
+  background: var(--rh-primary-dark);
 }
 
 .paie-pdf-button:hover {
   background: var(--rh-primary-deep);
+}
+
+.paie-excel-button {
+  background: #047857;
+}
+
+.paie-excel-button:hover {
+  background: #065f46;
 }
 
 .paie-print-area {
@@ -2853,4 +2871,89 @@ tbody tr:hover {
   overflow-y: auto;
   color: var(--rh-danger-text);
   font-size: 13px;
+}
+
+/* ===== CENTERED MODAL DIALOGS FOR ROW ACTIONS & FORMS ===== */
+
+.modal-dialog {
+  width: 100%;
+  max-width: 760px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 24px 48px rgba(4, 47, 46, 0.28);
+  margin: 0 !important;
+}
+
+.modal-dialog.modal-sm {
+  max-width: 500px;
+}
+
+.modal-dialog.modal-lg {
+  max-width: 860px;
+}
+
+.modal-dialog .employee-form {
+  margin: 0;
+  border: none;
+  padding: 0;
+  background: transparent;
+}
+
+.modal-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+
+.modal-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rh-text-muted);
+}
+
+.modal-form-grid input,
+.modal-form-grid select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--rh-border-strong);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--rh-text-strong);
+  font: inherit;
+  font-size: 14px;
+}
+
+.modal-form-grid input:focus,
+.modal-form-grid select:focus {
+  outline: none;
+  border-color: var(--rh-primary);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.pointage-modal-fields {
+  display: grid;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.pointage-modal-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rh-text-muted);
+}
+
+.pointage-modal-fields select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--rh-border-strong);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--rh-text-strong);
+  font: inherit;
 }

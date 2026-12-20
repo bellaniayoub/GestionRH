@@ -228,145 +228,193 @@ export default function UsersAdmin({ currentUserId }: Props) {
       )}
 
       {showForm && (
-        <form
-          className="employee-form"
-          onSubmit={(e) => void handleCreate(e)}
+        <div
+          className="password-modal-backdrop no-print"
+          onClick={resetCreateForm}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-create-modal-title"
         >
-          <h3 className="form-title">Créer un compte client / société</h3>
+          <section
+            className="panel modal-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="password-modal-header">
+              <h3 id="admin-create-modal-title">
+                Créer un compte client / société
+              </h3>
+              <button
+                type="button"
+                className="modal-close-button"
+                onClick={resetCreateForm}
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
 
-          <label>
-            Nom de l'entreprise *
-            <input
-              type="text"
-              value={companyName}
-              onChange={(e) => setCompanyName(e.target.value)}
-              placeholder="Ex : Atlas Sécurité SARL"
-              required
-            />
-          </label>
-
-          <label>
-            Nom du responsable *
-            <input
-              type="text"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Ex : Karim Mansouri"
-              required
-            />
-          </label>
-
-          <label>
-            Identifiant de connexion *
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Ex : atlas_rh"
-              minLength={3}
-              required
-            />
-          </label>
-
-          <label>
-            Mot de passe initial (min. 6 caractères) *
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••"
-              minLength={6}
-              required
-            />
-          </label>
-
-          <label>
-            Rôle
-            <select value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="Responsable RH">Responsable RH</option>
-              <option value="Gérant">Gérant</option>
-              <option value="Gestionnaire Paie">Gestionnaire Paie</option>
-            </select>
-          </label>
-
-          <div className="form-actions">
-            <button
-              type="button"
-              className="cancel-button"
-              onClick={resetCreateForm}
+            <form
+              className="employee-form"
+              onSubmit={(e) => void handleCreate(e)}
             >
-              Annuler
-            </button>
-            <button type="submit" className="add-button" disabled={saving}>
-              {saving ? "Création..." : "Créer le compte"}
-            </button>
-          </div>
-        </form>
+              <label>
+                Nom de l'entreprise *
+                <input
+                  type="text"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  placeholder="Ex : Atlas Sécurité SARL"
+                  required
+                />
+              </label>
+
+              <label>
+                Nom du responsable *
+                <input
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Ex : Karim Mansouri"
+                  required
+                />
+              </label>
+
+              <label>
+                Identifiant de connexion *
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Ex : atlas_rh"
+                  minLength={3}
+                  required
+                />
+              </label>
+
+              <label>
+                Mot de passe initial (min. 6 caractères) *
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••"
+                  minLength={6}
+                  required
+                />
+              </label>
+
+              <label>
+                Rôle
+                <select value={role} onChange={(e) => setRole(e.target.value)}>
+                  <option value="Responsable RH">Responsable RH</option>
+                  <option value="Gérant">Gérant</option>
+                  <option value="Gestionnaire Paie">Gestionnaire Paie</option>
+                </select>
+              </label>
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="cancel-button"
+                  onClick={resetCreateForm}
+                >
+                  Annuler
+                </button>
+                <button type="submit" className="add-button" disabled={saving}>
+                  {saving ? "Création..." : "Créer le compte"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       {editingUser && (
-        <form
-          className="employee-form"
-          onSubmit={(e) => void handleSaveEdit(e)}
+        <div
+          className="password-modal-backdrop no-print"
+          onClick={() => setEditingUser(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-edit-modal-title"
         >
-          <h3 className="form-title">
-            Modifier le compte : @{editingUser.username}
-          </h3>
+          <section
+            className="panel modal-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="password-modal-header">
+              <h3 id="admin-edit-modal-title">
+                Modifier le compte : @{editingUser.username}
+              </h3>
+              <button
+                type="button"
+                className="modal-close-button"
+                onClick={() => setEditingUser(null)}
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
 
-          <label>
-            Nom de l'entreprise *
-            <input
-              type="text"
-              value={editCompanyName}
-              onChange={(e) => setEditCompanyName(e.target.value)}
-              required
-            />
-          </label>
-
-          <label>
-            Nom complet *
-            <input
-              type="text"
-              value={editFullName}
-              onChange={(e) => setEditFullName(e.target.value)}
-              required
-            />
-          </label>
-
-          <label>
-            Rôle
-            <input
-              type="text"
-              value={editRole}
-              onChange={(e) => setEditRole(e.target.value)}
-              required
-            />
-          </label>
-
-          <label>
-            Nouveau mot de passe (laisser vide pour conserver)
-            <input
-              type="password"
-              value={editPassword}
-              onChange={(e) => setEditPassword(e.target.value)}
-              placeholder="Minimum 6 caractères"
-              minLength={6}
-            />
-          </label>
-
-          <div className="form-actions">
-            <button
-              type="button"
-              className="cancel-button"
-              onClick={() => setEditingUser(null)}
+            <form
+              className="employee-form"
+              onSubmit={(e) => void handleSaveEdit(e)}
             >
-              Annuler
-            </button>
-            <button type="submit" className="add-button" disabled={saving}>
-              {saving ? "Enregistrement..." : "Enregistrer"}
-            </button>
-          </div>
-        </form>
+              <label>
+                Nom de l'entreprise *
+                <input
+                  type="text"
+                  value={editCompanyName}
+                  onChange={(e) => setEditCompanyName(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Nom complet *
+                <input
+                  type="text"
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Rôle
+                <input
+                  type="text"
+                  value={editRole}
+                  onChange={(e) => setEditRole(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Nouveau mot de passe (laisser vide pour conserver)
+                <input
+                  type="password"
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  placeholder="Minimum 6 caractères"
+                  minLength={6}
+                />
+              </label>
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="cancel-button"
+                  onClick={() => setEditingUser(null)}
+                >
+                  Annuler
+                </button>
+                <button type="submit" className="add-button" disabled={saving}>
+                  {saving ? "Enregistrement..." : "Enregistrer"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       <div className="filter-bar">

@@ -34,6 +34,7 @@ export default function Contrats({
   const [dateFin, setDateFin] = useState("");
   const [statut, setStatut] = useState<ContractStatus>("En cours");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
 
   const [filterSearch, setFilterSearch] = useState("");
   const [filterEmployeeId, setFilterEmployeeId] = useState("");
@@ -84,6 +85,18 @@ export default function Contrats({
     setDateFin("");
     setStatut("En cours");
     setEditingId(null);
+    setShowForm(false);
+  };
+
+  const openAdd = () => {
+    setEmployeeId("");
+    setSalaire("");
+    setType("CDI");
+    setDateDebut("");
+    setDateFin("");
+    setStatut("En cours");
+    setEditingId(null);
+    setShowForm(true);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -133,6 +146,7 @@ export default function Contrats({
     setDateDebut(contract.dateDebut);
     setDateFin(contract.dateFin);
     setStatut(contract.statut);
+    setShowForm(true);
   };
 
   const handleDelete = async (id: string) => {
@@ -272,15 +286,24 @@ export default function Contrats({
           <h2>Gestion des contrats</h2>
           <p>Gestion et suivi des contrats des agents.</p>
         </div>
-        {onOpenImport && (
+        <div className="header-actions-group">
+          {onOpenImport && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={onOpenImport}
+            >
+              Importer Excel
+            </button>
+          )}
           <button
             type="button"
-            className="secondary-button"
-            onClick={onOpenImport}
+            className="primary-button"
+            onClick={openAdd}
           >
-            Importer Excel
+            + Nouveau contrat
           </button>
-        )}
+        </div>
       </div>
 
       {(expiringSoonCount > 0 || expiredCount > 0) && (
@@ -294,96 +317,135 @@ export default function Contrats({
         </div>
       )}
 
-      <form
-        className="contrat-form no-print"
-        onSubmit={(e) => void handleSubmit(e)}
-      >
-        <SearchableSelect
-          value={employeeId}
-          onChange={setEmployeeId}
-          placeholder="Tapez un nom d'employé..."
-          required
-          options={employees.map((employee) => ({
-            value: employee.id,
-            label: employee.name,
-            sublabel: `${employee.poste}${employee.site ? ` · ${employee.site}` : ""}`,
-            keywords: `${employee.id} ${employee.cin} ${employee.poste} ${employee.site}`,
-          }))}
-        />
-
-        <input
-          type="number"
-          placeholder="Salaire (DH)"
-          value={salaire}
-          onChange={(e) => setSalaire(e.target.value)}
-          min="0"
-          required
-        />
-
-        <select
-          value={type}
-          onChange={(e) => {
-            const nextType = e.target.value as ContractType;
-            setType(nextType);
-            if (nextType === "CDI") {
-              setDateFin("");
-            }
-          }}
+      {showForm && (
+        <div
+          className="password-modal-backdrop no-print"
+          onClick={resetForm}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="contrat-form-modal-title"
         >
-          <option value="CDI">CDI</option>
-          <option value="CDD">CDD</option>
-          <option value="ANAPEC">ANAPEC</option>
-          <option value="Autre">Autre</option>
-        </select>
+          <section
+            className="panel modal-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="password-modal-header">
+              <h3 id="contrat-form-modal-title">
+                {editingId ? "Modifier le contrat" : "Nouveau contrat"}
+              </h3>
+              <button
+                type="button"
+                className="modal-close-button"
+                onClick={resetForm}
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
 
-        <input
-          type="date"
-          value={dateDebut}
-          onChange={(e) => setDateDebut(e.target.value)}
-          required
-          title="Date de début"
-        />
+            <form onSubmit={(e) => void handleSubmit(e)}>
+              <div className="modal-form-grid">
+                <label>
+                  Employé *
+                  <SearchableSelect
+                    value={employeeId}
+                    onChange={setEmployeeId}
+                    placeholder="Tapez un nom d'employé..."
+                    required
+                    options={employees.map((employee) => ({
+                      value: employee.id,
+                      label: employee.name,
+                      sublabel: `${employee.poste}${employee.site ? ` · ${employee.site}` : ""}`,
+                      keywords: `${employee.id} ${employee.cin} ${employee.poste} ${employee.site}`,
+                    }))}
+                  />
+                </label>
 
-        {type !== "CDI" && (
-          <input
-            type="date"
-            value={dateFin}
-            min={dateDebut || undefined}
-            onChange={(e) => setDateFin(e.target.value)}
-            required={type === "CDD" || type === "ANAPEC"}
-            title={
-              type === "CDD" || type === "ANAPEC"
-                ? "Date de fin *"
-                : "Date de fin"
-            }
-          />
-        )}
+                <label>
+                  Salaire (DH) *
+                  <input
+                    type="number"
+                    placeholder="Salaire (DH)"
+                    value={salaire}
+                    onChange={(e) => setSalaire(e.target.value)}
+                    min="0"
+                    required
+                  />
+                </label>
 
-        <select
-          value={statut}
-          onChange={(e) => setStatut(e.target.value as ContractStatus)}
-        >
-          <option value="En cours">En cours</option>
-          <option value="Résilié">Résilié</option>
-          <option value="Terminé">Terminé</option>
-        </select>
+                <label>
+                  Type de contrat *
+                  <select
+                    value={type}
+                    onChange={(e) => {
+                      const nextType = e.target.value as ContractType;
+                      setType(nextType);
+                      if (nextType === "CDI") {
+                        setDateFin("");
+                      }
+                    }}
+                  >
+                    <option value="CDI">CDI</option>
+                    <option value="CDD">CDD</option>
+                    <option value="ANAPEC">ANAPEC</option>
+                    <option value="Autre">Autre</option>
+                  </select>
+                </label>
 
-        <div className="contrat-form-actions">
-          <button type="submit" className="btn-contrat-primary">
-            {editingId ? "Modifier le contrat" : "Ajouter le contrat"}
-          </button>
+                <label>
+                  Date de début *
+                  <input
+                    type="date"
+                    value={dateDebut}
+                    onChange={(e) => setDateDebut(e.target.value)}
+                    required
+                  />
+                </label>
 
-          {editingId && (
-            <button
-              type="button"
-              className="btn-contrat-cancel"
-              onClick={resetForm}
-            >
-              Annuler
-            </button>
-          )}
+                {type !== "CDI" && (
+                  <label>
+                    {type === "CDD" || type === "ANAPEC"
+                      ? "Date de fin *"
+                      : "Date de fin"}
+                    <input
+                      type="date"
+                      value={dateFin}
+                      min={dateDebut || undefined}
+                      onChange={(e) => setDateFin(e.target.value)}
+                      required={type === "CDD" || type === "ANAPEC"}
+                    />
+                  </label>
+                )}
+
+                <label>
+                  Statut
+                  <select
+                    value={statut}
+                    onChange={(e) => setStatut(e.target.value as ContractStatus)}
+                  >
+                    <option value="En cours">En cours</option>
+                    <option value="Résilié">Résilié</option>
+                    <option value="Terminé">Terminé</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="form-actions" style={{ marginTop: "18px" }}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={resetForm}
+                >
+                  Annuler
+                </button>
+                <button type="submit" className="btn-contrat-primary">
+                  {editingId ? "Enregistrer les modifications" : "Ajouter le contrat"}
+                </button>
+              </div>
+            </form>
+          </section>
         </div>
-      </form>
+      )}
 
       <div className="contrats-export no-print">
         <label>

@@ -553,12 +553,34 @@ export default function Employees({
         </div>
       </div>
 
-      {/* Employee form */}
+      {/* Employee form modal */}
       {showForm && (
-        <section className="panel employee-form-panel">
-          <h2>{editingId ? "Modifier l'employé" : "Nouvel employé"}</h2>
+        <div
+          className="password-modal-backdrop no-print"
+          onClick={closeForm}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="employee-form-modal-title"
+        >
+          <section
+            className="panel employee-form-panel modal-dialog modal-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="password-modal-header">
+              <h2 id="employee-form-modal-title" style={{ margin: 0 }}>
+                {editingId ? "Modifier l'employé" : "Nouvel employé"}
+              </h2>
+              <button
+                type="button"
+                className="modal-close-button"
+                onClick={closeForm}
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
 
-          <form onSubmit={submitEmployee}>
+            <form onSubmit={submitEmployee}>
             <div className="form-grid">
               <label>
                 Nom complet
@@ -704,18 +726,41 @@ export default function Employees({
             </div>
           </form>
         </section>
+        </div>
       )}
 
       {/* Sortie modal */}
       {showSortie && (
-        <section className="panel sortie-panel">
-          <h2>Sortie de l'employé</h2>
+        <div
+          className="password-modal-backdrop no-print"
+          onClick={closeSortie}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="employee-sortie-modal-title"
+        >
+          <section
+            className="panel sortie-panel modal-dialog modal-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="password-modal-header">
+              <h2 id="employee-sortie-modal-title" style={{ margin: 0 }}>
+                Sortie de l'employé
+              </h2>
+              <button
+                type="button"
+                className="modal-close-button"
+                onClick={closeSortie}
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
 
-          <p>
-            Employé : <strong>{showSortie.name}</strong>
-          </p>
+            <p>
+              Employé : <strong>{showSortie.name}</strong>
+            </p>
 
-          <form onSubmit={confirmSortie}>
+            <form onSubmit={confirmSortie}>
             <label>
               Date de sortie
               <input
@@ -752,24 +797,46 @@ export default function Employees({
             </div>
           </form>
         </section>
+        </div>
       )}
 
-      {/* Employee details */}
+      {/* Employee details modal */}
       {selected && (
-        <section className="panel employee-details">
-          <div className="details-header">
-            <div>
-              <h2>{selected.name}</h2>
-              <p>{selected.poste}</p>
-            </div>
+        <div
+          className="password-modal-backdrop no-print"
+          onClick={() => setSelected(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="employee-details-modal-title"
+        >
+          <section
+            className="panel employee-details modal-dialog modal-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="details-header">
+              <div>
+                <h2 id="employee-details-modal-title">{selected.name}</h2>
+                <p>{selected.poste}</p>
+              </div>
 
-            <button
-              className="secondary-button"
-              onClick={() => setSelected(null)}
-            >
-              Fermer
-            </button>
-          </div>
+              <div className="header-actions-group">
+                <button
+                  type="button"
+                  className="edit-button"
+                  onClick={() => startEdit(selected)}
+                >
+                  Modifier
+                </button>
+                <button
+                  type="button"
+                  className="modal-close-button"
+                  onClick={() => setSelected(null)}
+                  aria-label="Fermer"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
 
           <div className="details-grid">
             <div>
@@ -844,6 +911,7 @@ export default function Employees({
             )}
           </div>
         </section>
+        </div>
       )}
 
       {/* Employees table */}

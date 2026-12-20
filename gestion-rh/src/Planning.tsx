@@ -76,6 +76,7 @@ export default function Planning({
   const [status, setStatus] = useState<"Travail" | "Repos">("Travail");
   const [observation, setObservation] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
 
   const [filterSearch, setFilterSearch] = useState("");
   const [filterEmployeeId, setFilterEmployeeId] = useState("");
@@ -171,6 +172,16 @@ export default function Planning({
     setStatus("Travail");
     setObservation("");
     setEditingId(null);
+    setShowForm(false);
+  }
+
+  function openAdd() {
+    setEmployeeId("");
+    setSite("");
+    setStatus("Travail");
+    setObservation("");
+    setEditingId(null);
+    setShowForm(true);
   }
 
   async function saveEntry() {
@@ -239,6 +250,7 @@ export default function Planning({
     setSite(entry.site);
     setStatus(entry.status);
     setObservation(entry.observation);
+    setShowForm(true);
   }
 
   async function deleteEntry(id: string) {
@@ -437,6 +449,10 @@ export default function Planning({
       </div>
 
       <div className="planning-actions">
+        <button type="button" onClick={openAdd}>
+          + Nouvelle affectation
+        </button>
+
         <button type="button" onClick={() => void validatePlanning()}>
           Valider le planning du {formatDate(selectedDate)}
         </button>
@@ -446,88 +462,122 @@ export default function Planning({
         </button>
       </div>
 
-      <div className="planning-form">
-        <h3>{editingId ? "Modifier l'affectation" : "Nouvelle affectation"}</h3>
-
-        <label>
-          Employé
-          <SearchableSelect
-            value={employeeId}
-            onChange={(selectedEmployeeId) => {
-              setEmployeeId(selectedEmployeeId);
-
-              const employee = employees.find(
-                (emp) => emp.id === selectedEmployeeId
-              );
-
-              if (employee?.site) {
-                setSite(employee.site);
-              }
-            }}
-            placeholder="Tapez un nom d'employé..."
-            options={activeEmployees.map((employee) => ({
-              value: employee.id,
-              label: employee.name,
-              sublabel: `${employee.poste}${employee.site ? ` · ${employee.site}` : ""}`,
-              keywords: `${employee.id} ${employee.cin} ${employee.poste} ${employee.site}`,
-            }))}
-          />
-        </label>
-
-        <label>
-          Statut
-          <select
-            value={status}
-            onChange={(e) =>
-              setStatus(e.target.value as "Travail" | "Repos")
-            }
+      {showForm && (
+        <div
+          className="password-modal-backdrop no-print"
+          onClick={resetForm}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="planning-form-modal-title"
+        >
+          <section
+            className="panel modal-dialog"
+            onClick={(e) => e.stopPropagation()}
           >
-            <option value="Travail">Travail</option>
-            <option value="Repos">Repos</option>
-          </select>
-        </label>
+            <div className="password-modal-header">
+              <h3 id="planning-form-modal-title">
+                {editingId
+                  ? `Modifier l'affectation — ${formatDate(selectedDate)}`
+                  : `Nouvelle affectation — ${formatDate(selectedDate)}`}
+              </h3>
+              <button
+                type="button"
+                className="modal-close-button"
+                onClick={resetForm}
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
 
-        {status === "Travail" && (
-          <label>
-            Site
-            <SearchableSelect
-              value={site}
-              onChange={setSite}
-              placeholder="Tapez un nom de site..."
-              options={sites
-                .filter((s) => s.status === "Actif")
-                .map((s) => ({
-                  value: s.name,
-                  label: s.name,
-                  sublabel: s.client || s.address || undefined,
-                  keywords: `${s.client} ${s.address} ${s.manager}`,
-                }))}
-            />
-          </label>
-        )}
+            <div className="modal-form-grid">
+              <label>
+                Employé *
+                <SearchableSelect
+                  value={employeeId}
+                  onChange={(selectedEmployeeId) => {
+                    setEmployeeId(selectedEmployeeId);
 
-        <label>
-          Observation
-          <input
-            type="text"
-            value={observation}
-            onChange={(e) => setObservation(e.target.value)}
-            placeholder="Observation facultative"
-          />
-        </label>
+                    const employee = employees.find(
+                      (emp) => emp.id === selectedEmployeeId
+                    );
 
-        <div className="planning-form-actions">
-          <button type="button" onClick={() => void saveEntry()}>
-            {editingId ? "Enregistrer les modifications" : "Ajouter"}
-          </button>
+                    if (employee?.site) {
+                      setSite(employee.site);
+                    }
+                  }}
+                  placeholder="Tapez un nom d'employé..."
+                  options={activeEmployees.map((employee) => ({
+                    value: employee.id,
+                    label: employee.name,
+                    sublabel: `${employee.poste}${employee.site ? ` · ${employee.site}` : ""}`,
+                    keywords: `${employee.id} ${employee.cin} ${employee.poste} ${employee.site}`,
+                  }))}
+                />
+              </label>
 
-          {editingId && (
-            <button type="button" onClick={resetForm}>
-              Annuler
-            </button>
-          )}
+              <label>
+                Statut
+                <select
+                  value={status}
+                  onChange={(e) =>
+                    setStatus(e.target.value as "Travail" | "Repos")
+                  }
+                >
+                  <option value="Travail">Travail</option>
+                  <option value="Repos">Repos</option>
+                </select>
+              </label>
+
+              {status === "Travail" && (
+                <label>
+                  Site *
+                  <SearchableSelect
+                    value={site}
+                    onChange={setSite}
+                    placeholder="Tapez un nom de site..."
+                    options={sites
+                      .filter((s) => s.status === "Actif")
+                      .map((s) => ({
+                        value: s.name,
+                        label: s.name,
+                        sublabel: s.client || s.address || undefined,
+                        keywords: `${s.client} ${s.address} ${s.manager}`,
+                      }))}
+                  />
+                </label>
+              )}
+
+              <label className="full-width">
+                Observation
+                <input
+                  type="text"
+                  value={observation}
+                  onChange={(e) => setObservation(e.target.value)}
+                  placeholder="Observation facultative"
+                />
+              </label>
+            </div>
+
+            <div className="form-actions" style={{ marginTop: "18px" }}>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={resetForm}
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void saveEntry()}
+              >
+                {editingId ? "Enregistrer les modifications" : "Ajouter"}
+              </button>
+            </div>
+          </section>
         </div>
-      </div>
+      )}
 
       {mode === "jour" && (
         <div className="table-wrap">

@@ -595,12 +595,6 @@ export default function Pointage({
 
           <tbody>
             {filteredEmployees.map((employee) => {
-              const selectedRecord = findRecord(employee.id, selectedDate);
-              const selectedStatus = getEffectiveStatus(employee, selectedDate);
-              const canEditShift =
-                selectedStatus === "Présent" ||
-                selectedStatus === "Demi-shift";
-
               return (
                 <tr key={employee.id}>
                   <td className="sticky-name employee-name">{employee.name}</td>
@@ -641,97 +635,12 @@ export default function Pointage({
 
                   <td className="no-print">
                     <button
+                      type="button"
                       className="cancel-button"
-                      onClick={() =>
-                        setEditEmployee(
-                          editEmployee === employee.id ? null : employee.id
-                        )
-                      }
+                      onClick={() => setEditEmployee(employee.id)}
                     >
-                      {editEmployee === employee.id ? "Fermer" : "Modifier"}
+                      Modifier
                     </button>
-
-                    {editEmployee === employee.id && (
-                      <div className="employee-day-edit">
-                        <label>
-                          Jour
-                          <select
-                            value={selectedDate}
-                            onChange={(event) =>
-                              setSelectedDate(event.target.value)
-                            }
-                          >
-                            {days.map((day) => {
-                              const date = getDate(day);
-
-                              return (
-                                <option key={date} value={date}>
-                                  {date}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </label>
-
-                        <label>
-                          Statut
-                          <select
-                            value={selectedStatus ?? ""}
-                            disabled={isOnAcceptedLeave(
-                              employee.id,
-                              selectedDate
-                            )}
-                            onChange={(event) => {
-                              const value = event.target.value;
-
-                              if (!value) {
-                                void removeStatus(employee, selectedDate);
-                              } else {
-                                void saveStatus(
-                                  employee,
-                                  selectedDate,
-                                  value as Attendance["status"]
-                                );
-                              }
-                            }}
-                          >
-                            <option value="">Non renseigné</option>
-
-                            {statuses.map((status) => (
-                              <option key={status} value={status}>
-                                {status === "Présent"
-                                  ? "Présent (1j)"
-                                  : status === "Demi-shift"
-                                  ? "Demi-shift (0.5j)"
-                                  : status}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-
-                        {canEditShift && (
-                          <label>
-                            Shift suppl.
-                            <select
-                              value={String(selectedRecord?.overtime ?? 0)}
-                              onChange={(event) => {
-                                const extra = Number(event.target.value);
-                                void saveStatus(
-                                  employee,
-                                  selectedDate,
-                                  selectedStatus,
-                                  extra
-                                );
-                              }}
-                            >
-                              <option value="0">Aucun (+0)</option>
-                              <option value="0.5">Demi-shift (+0.5j)</option>
-                              <option value="1">Shift (+1j)</option>
-                            </select>
-                          </label>
-                        )}
-                      </div>
-                    )}
                   </td>
                 </tr>
               );
@@ -743,6 +652,138 @@ export default function Pointage({
           <p className="empty-state">Aucun employé trouvé.</p>
         )}
       </div>
+
+      {(() => {
+        const editedEmployeeObj = editEmployee
+          ? employees.find((e) => e.id === editEmployee) ?? null
+          : null;
+        if (!editedEmployeeObj) return null;
+
+        const modalRecord = findRecord(editedEmployeeObj.id, selectedDate);
+        const modalStatus = getEffectiveStatus(editedEmployeeObj, selectedDate);
+        const modalCanEditShift =
+          modalStatus === "Présent" || modalStatus === "Demi-shift";
+
+        return (
+          <div
+            className="password-modal-backdrop no-print"
+            onClick={() => setEditEmployee(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pointage-edit-modal-title"
+          >
+            <section
+              className="panel modal-dialog modal-sm"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="password-modal-header">
+                <div>
+                  <h3 id="pointage-edit-modal-title">
+                    Pointage — {editedEmployeeObj.name}
+                  </h3>
+                  <p className="import-subtitle">
+                    {editedEmployeeObj.poste}
+                    {editedEmployeeObj.site ? ` · ${editedEmployeeObj.site}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="modal-close-button"
+                  onClick={() => setEditEmployee(null)}
+                  aria-label="Fermer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="pointage-modal-fields">
+                <label>
+                  Jour
+                  <select
+                    value={selectedDate}
+                    onChange={(event) => setSelectedDate(event.target.value)}
+                  >
+                    {days.map((day) => {
+                      const date = getDate(day);
+                      return (
+                        <option key={date} value={date}>
+                          {date}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+
+                <label>
+                  Statut
+                  <select
+                    value={modalStatus ?? ""}
+                    disabled={isOnAcceptedLeave(
+                      editedEmployeeObj.id,
+                      selectedDate
+                    )}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      if (!value) {
+                        void removeStatus(editedEmployeeObj, selectedDate);
+                      } else {
+                        void saveStatus(
+                          editedEmployeeObj,
+                          selectedDate,
+                          value as Attendance["status"]
+                        );
+                      }
+                    }}
+                  >
+                    <option value="">Non renseigné</option>
+                    {statuses.map((status) => (
+                      <option key={status} value={status}>
+                        {status === "Présent"
+                          ? "Présent (1j)"
+                          : status === "Demi-shift"
+                          ? "Demi-shift (0.5j)"
+                          : status}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {modalCanEditShift && (
+                  <label>
+                    Shift suppl.
+                    <select
+                      value={String(modalRecord?.overtime ?? 0)}
+                      onChange={(event) => {
+                        const extra = Number(event.target.value);
+                        void saveStatus(
+                          editedEmployeeObj,
+                          selectedDate,
+                          modalStatus,
+                          extra
+                        );
+                      }}
+                    >
+                      <option value="0">Aucun (+0)</option>
+                      <option value="0.5">Demi-shift (+0.5j)</option>
+                      <option value="1">Shift (+1j)</option>
+                    </select>
+                  </label>
+                )}
+              </div>
+
+              <div className="form-actions" style={{ marginTop: "18px" }}>
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => setEditEmployee(null)}
+                >
+                  Fermer
+                </button>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
 
       <p className="pointage-footer">
         P = Présent (1j) | ½ = Demi-shift (0.5j) | P+½ / P+S = Shift suppl. | A

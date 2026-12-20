@@ -113,6 +113,7 @@ export default function Rapports({
     if (editorRef.current) {
       editorRef.current.innerHTML = report.contenu;
     }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleDelete = async (id: string) => {

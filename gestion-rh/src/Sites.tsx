@@ -177,68 +177,91 @@ export default function Sites({
       </div>
 
       {showForm && (
-        <form className="employee-form" onSubmit={submit}>
-          <h3 className="form-title">
-            {editingId ? "Modifier le site" : "Ajouter un site"}
-          </h3>
+        <div
+          className="password-modal-backdrop no-print"
+          onClick={closeForm}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="site-form-modal-title"
+        >
+          <section
+            className="panel modal-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="password-modal-header">
+              <h3 id="site-form-modal-title">
+                {editingId ? "Modifier le site" : "Ajouter un site"}
+              </h3>
+              <button
+                type="button"
+                className="modal-close-button"
+                onClick={closeForm}
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
 
-          <label>
-            Nom du site *
-            <input
-              required
-              value={form.name}
-              onChange={(e) => changeField("name", e.target.value)}
-              placeholder="Nom du site"
-            />
-          </label>
+            <form className="employee-form" onSubmit={submit}>
+              <label>
+                Nom du site *
+                <input
+                  required
+                  value={form.name}
+                  onChange={(e) => changeField("name", e.target.value)}
+                  placeholder="Nom du site"
+                />
+              </label>
 
-          <label>
-            Client
-            <input
-              value={form.client}
-              onChange={(e) => changeField("client", e.target.value)}
-              placeholder="Nom du client"
-            />
-          </label>
+              <label>
+                Client
+                <input
+                  value={form.client}
+                  onChange={(e) => changeField("client", e.target.value)}
+                  placeholder="Nom du client"
+                />
+              </label>
 
-          <label>
-            Adresse
-            <input
-              value={form.address}
-              onChange={(e) => changeField("address", e.target.value)}
-              placeholder="Adresse du site"
-            />
-          </label>
+              <label>
+                Adresse
+                <input
+                  value={form.address}
+                  onChange={(e) => changeField("address", e.target.value)}
+                  placeholder="Adresse du site"
+                />
+              </label>
 
-          <label>
-            Responsable
-            <input
-              value={form.manager}
-              onChange={(e) => changeField("manager", e.target.value)}
-              placeholder="Nom du responsable"
-            />
-          </label>
+              <label>
+                Responsable
+                <input
+                  value={form.manager}
+                  onChange={(e) => changeField("manager", e.target.value)}
+                  placeholder="Nom du responsable"
+                />
+              </label>
 
-          <label>
-            Statut
-            <select
-              value={form.status}
-              onChange={(e) => changeField("status", e.target.value)}
-            >
-              <option>Actif</option>
-              <option>Inactif</option>
-            </select>
-          </label>
+              <label>
+                Statut
+                <select
+                  value={form.status}
+                  onChange={(e) => changeField("status", e.target.value)}
+                >
+                  <option>Actif</option>
+                  <option>Inactif</option>
+                </select>
+              </label>
 
-          <div className="form-actions">
-            <button className="cancel-button" type="button" onClick={closeForm}>
-              Annuler
-            </button>
-            <button className="add-button" type="submit">
-              Enregistrer
-            </button>
-          </div>
-        </form>
+              <div className="form-actions">
+                <button className="cancel-button" type="button" onClick={closeForm}>
+                  Annuler
+                </button>
+                <button className="add-button" type="submit">
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       <div className="filter-bar">
