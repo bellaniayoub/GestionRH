@@ -15,6 +15,7 @@ import "./App.css";
 import BrandLogo from "./BrandLogo";
 import Conges from "./Conges";
 import Contrats from "./Contrats";
+import Dashboard from "./Dashboard";
 import Employees from "./Employees";
 import ExcelImportModal from "./ExcelImportModal";
 import Login from "./Login";
@@ -22,7 +23,6 @@ import Paie from "./Paie";
 import Planning from "./Planning";
 import Pointage from "./Pointage";
 import Rapports from "./Rapports";
-import SearchableSelect from "./SearchableSelect";
 import Sites from "./Sites";
 import UsersAdmin from "./UsersAdmin";
 import type {
@@ -80,11 +80,6 @@ function App() {
   const [remises, setRemises] = useState<Remise[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
 
-  const [dashSearch, setDashSearch] = useState("");
-  const [dashPoste, setDashPoste] = useState("");
-  const [dashSite, setDashSite] = useState("");
-  const [dashContrat, setDashContrat] = useState("");
-  const [dashStatus, setDashStatus] = useState("");
   const [importTarget, setImportTarget] = useState<ImportTarget | null>(null);
 
   const handleLogout = useCallback(() => {
@@ -572,79 +567,6 @@ function App() {
     ...(user.isAdmin ? ["Comptes"] : []),
   ];
 
-  const leaveEmployeeIds = new Set<string>([
-    ...employees.filter((e) => e.status === "Congé").map((e) => e.id),
-    ...leaves
-      .filter(
-        (l) =>
-          l.status === "Accepté" &&
-          l.dateDebut <= todayStr &&
-          l.dateFin >= todayStr
-      )
-      .map((l) => l.employeeId),
-  ]);
-  const getDisplayStatus = (employee: Employee) => {
-    if (employee.status === "Sorti") return "Sorti";
-    if (leaveEmployeeIds.has(employee.id)) return "Congé";
-    return employee.status;
-  };
-  const activeCount = employees.filter(
-    (e) => getDisplayStatus(e) === "Actif"
-  ).length;
-  const leaveCount = leaveEmployeeIds.size;
-
-  const dashPostes = Array.from(
-    new Set(employees.map((e) => e.poste.trim()).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b));
-
-  const dashSites = Array.from(
-    new Set([
-      ...sites.map((s) => s.name.trim()).filter(Boolean),
-      ...employees.map((e) => e.site.trim()).filter(Boolean),
-    ])
-  ).sort((a, b) => a.localeCompare(b));
-
-  const dashContrats = Array.from(
-    new Set([
-      "CDI",
-      "CDD",
-      "ANAPEC",
-      "Sans contrat",
-      ...employees.map((e) => (e.contrat || "Sans contrat").trim()),
-    ])
-  );
-
-  const filteredDashboardEmployees = employees.filter((e) => {
-    const q = dashSearch.trim().toLowerCase();
-    if (q) {
-      const hay = `${e.id} ${e.name} ${e.poste} ${e.site} ${e.cin} ${e.telephone} ${e.contrat}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    if (dashPoste && e.poste !== dashPoste) return false;
-    if (dashSite === "__none__") {
-      if (e.site.trim() !== "") return false;
-    } else if (dashSite && e.site !== dashSite) {
-      return false;
-    }
-    if (dashContrat && (e.contrat || "Sans contrat") !== dashContrat) {
-      return false;
-    }
-    if (dashStatus && getDisplayStatus(e) !== dashStatus) return false;
-    return true;
-  });
-
-  const hasDashFilters = Boolean(
-    dashSearch || dashPoste || dashSite || dashContrat || dashStatus
-  );
-
-  function resetDashFilters() {
-    setDashSearch("");
-    setDashPoste("");
-    setDashSite("");
-    setDashContrat("");
-    setDashStatus("");
-  }
-
   const printPageCss =
     active === "Rapports"
       ? "@media print { @page { size: A4 portrait; margin: 12mm; } }"
@@ -827,14 +749,16 @@ function App() {
       )}
 
       <main className="main">
-        <header className="topbar no-print">
-          <div>
-            <h1>{active}</h1>
-            <p>
-              {user.companyName} — Bienvenue, {user.fullName}
-            </p>
-          </div>
-        </header>
+        {active !== "Dashboard" && (
+          <header className="topbar no-print">
+            <div>
+              <h1>{active}</h1>
+              <p>
+                {user.companyName} — Bienvenue, {user.fullName}
+              </p>
+            </div>
+          </header>
+        )}
 
         {loading && (
           <div className="api-banner loading no-print">
@@ -856,231 +780,20 @@ function App() {
         )}
 
         {active === "Dashboard" && (
-          <>
-            <section className="stats">
-              <div className="stat-card">
-                <span>Total employés</span>
-                <h2>{employees.length}</h2>
-                <small>Effectif enregistré</small>
-              </div>
-
-              <div className="stat-card">
-                <span>Employés actifs</span>
-                <h2>{activeCount}</h2>
-                <small className="green">● En activité</small>
-              </div>
-
-              <div className="stat-card">
-                <span>Sites</span>
-                <h2>{sites.length}</h2>
-                <small>Sites enregistrés</small>
-              </div>
-
-              <div className="stat-card">
-                <span>Congés</span>
-                <h2>{leaveCount}</h2>
-                <small>Employés en congé</small>
-              </div>
-            </section>
-
-            {(employees.length === 0 || sites.length === 0) && (
-              <section className="panel cold-start-card">
-                <div>
-                  <h2>Démarrage rapide — Importer vos fichiers Excel</h2>
-                  <p>
-                    Votre espace est encore vide. Importez rapidement vos{" "}
-                    <strong>Sites</strong>, <strong>Employés</strong> et{" "}
-                    <strong>Contrats</strong> depuis Excel (.xlsx, .xls, .csv)
-                    avec modèles téléchargeables et guide des colonnes.
-                  </p>
-                </div>
-                <div className="cold-start-actions">
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => setImportTarget("sites")}
-                  >
-                    1. Importer Sites
-                  </button>
-                  <button
-                    type="button"
-                    className="primary-button"
-                    onClick={() => setImportTarget("employees")}
-                  >
-                    2. Importer Employés
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => setImportTarget("contracts")}
-                  >
-                    3. Importer Contrats
-                  </button>
-                </div>
-              </section>
-            )}
-
-            <section className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2>Liste des employés</h2>
-                  <p>Suivi de votre personnel</p>
-                </div>
-                <div className="header-actions-group">
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => setImportTarget("employees")}
-                  >
-                    Importer Excel
-                  </button>
-                  <button
-                    className="add-button"
-                    onClick={() => setActive("Employés")}
-                  >
-                    Gérer les employés →
-                  </button>
-                </div>
-              </div>
-
-              <div className="filter-bar">
-                <label className="filter-field filter-search">
-                  Recherche
-                  <input
-                    type="search"
-                    placeholder="Matricule, nom, CIN, tél., poste, site..."
-                    value={dashSearch}
-                    onChange={(e) => setDashSearch(e.target.value)}
-                  />
-                </label>
-
-                <label className="filter-field">
-                  Poste
-                  <select
-                    value={dashPoste}
-                    onChange={(e) => setDashPoste(e.target.value)}
-                  >
-                    <option value="">Tous les postes</option>
-                    {dashPostes.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="filter-field">
-                  Site
-                  <SearchableSelect
-                    value={dashSite}
-                    onChange={setDashSite}
-                    placeholder="Tous les sites..."
-                    emptyOptionLabel="Tous les sites"
-                    options={[
-                      { value: "__none__", label: "Sans site" },
-                      ...dashSites.map((s) => ({ value: s, label: s })),
-                    ]}
-                  />
-                </label>
-
-                <label className="filter-field">
-                  Contrat
-                  <select
-                    value={dashContrat}
-                    onChange={(e) => setDashContrat(e.target.value)}
-                  >
-                    <option value="">Tous les contrats</option>
-                    {dashContrats.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="filter-field">
-                  Statut
-                  <select
-                    value={dashStatus}
-                    onChange={(e) => setDashStatus(e.target.value)}
-                  >
-                    <option value="">Tous les statuts</option>
-                    <option value="Actif">Actif</option>
-                    <option value="Congé">Congé</option>
-                    <option value="Suspendu">Suspendu</option>
-                    <option value="Sorti">Sorti</option>
-                  </select>
-                </label>
-
-                <div className="filter-bar-actions">
-                  <span className="filter-count">
-                    {filteredDashboardEmployees.length} / {employees.length} employé(s)
-                  </span>
-                  {hasDashFilters && (
-                    <button
-                      type="button"
-                      className="filter-reset-btn"
-                      onClick={resetDashFilters}
-                    >
-                      Réinitialiser
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Matricule</th>
-                      <th>Employé</th>
-                      <th>Poste</th>
-                      <th>Site</th>
-                      <th>Contrat</th>
-                      <th>Statut</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredDashboardEmployees.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="empty-table">
-                          Aucun employé ne correspond aux filtres sélectionnés.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredDashboardEmployees.map((e) => {
-                        const displayStatus = getDisplayStatus(e);
-                        return (
-                          <tr key={e.id}>
-                            <td>{e.id.slice(0, 8)}</td>
-                            <td>
-                              <strong>{e.name}</strong>
-                            </td>
-                            <td>{e.poste}</td>
-                            <td>{e.site || "—"}</td>
-                            <td>{e.contrat || "Sans contrat"}</td>
-                            <td>
-                              <span
-                                className={`status-badge ${
-                                  displayStatus === "Sorti"
-                                    ? "status-sorti"
-                                    : displayStatus === "Actif"
-                                    ? "status-actif"
-                                    : "status-other"
-                                }`}
-                              >
-                                {displayStatus}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </>
+          <Dashboard
+            companyName={user.companyName}
+            todayStr={todayStr}
+            employees={employees}
+            sites={sites}
+            attendance={attendance}
+            planning={planning}
+            leaves={leaves}
+            contracts={contracts}
+            remises={remises}
+            reports={reports}
+            onNavigate={setActive}
+            onOpenImport={setImportTarget}
+          />
         )}
 
         {active === "Employés" && (
