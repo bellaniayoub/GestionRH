@@ -3696,3 +3696,52 @@ tbody tr:hover {
     align-items: flex-start;
   }
 }
+
+/* ===== ARCHIVE TAB ===== */
+
+.archive-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.archive-stat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--rh-border);
+  background: var(--rh-surface-muted);
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.archive-stat-card:hover {
+  border-color: var(--rh-primary);
+  transform: translateY(-1px);
+}
+
+.archive-stat-card.active {
+  background: var(--rh-primary-soft);
+  border-color: var(--rh-primary);
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.12);
+}
+
+.archive-stat-card span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rh-text-muted);
+}
+
+.archive-stat-card.active span {
+  color: var(--rh-primary-dark);
+}
+
+.archive-stat-card strong {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--rh-text-strong);
+}

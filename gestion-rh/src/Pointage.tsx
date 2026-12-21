@@ -153,6 +153,12 @@ export default function Pointage({
   }
 
   const filteredEmployees = employees.filter((employee) => {
+    if (employee.status === "Sorti") {
+      if (!employee.dateSortie || employee.dateSortie.slice(0, 7) < month) {
+        return false;
+      }
+    }
+
     const q = search.trim().toLowerCase();
     if (q) {
       const notes = monthRecords

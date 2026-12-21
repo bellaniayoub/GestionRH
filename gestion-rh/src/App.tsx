@@ -12,6 +12,7 @@ import {
   UnauthorizedError,
 } from "./api";
 import "./App.css";
+import Archive from "./Archive";
 import BrandLogo from "./BrandLogo";
 import Conges from "./Conges";
 import Contrats from "./Contrats";
@@ -564,6 +565,7 @@ function App() {
     "Paie",
     "Contrats",
     "Rapports",
+    "Archive",
     ...(user.isAdmin ? ["Comptes"] : []),
   ];
 
@@ -806,6 +808,7 @@ function App() {
             onUpdate={updateEmployee}
             onDelete={deleteEmployee}
             onOpenImport={() => setImportTarget("employees")}
+            onOpenArchive={() => setActive("Archive")}
           />
         )}
 
@@ -817,6 +820,7 @@ function App() {
             onUpdate={updateSite}
             onDelete={deleteSite}
             onOpenImport={() => setImportTarget("sites")}
+            onOpenArchive={() => setActive("Archive")}
           />
         )}
 
@@ -880,6 +884,21 @@ function App() {
             reports={reports}
             onSaveReport={saveReport}
             onDeleteReport={deleteReport}
+          />
+        )}
+
+        {active === "Archive" && (
+          <Archive
+            employees={employees}
+            sites={sites}
+            contracts={contracts}
+            leaves={leaves}
+            onRestoreEmployee={updateEmployee}
+            onDeleteEmployee={deleteEmployee}
+            onRestoreSite={updateSite}
+            onDeleteSite={deleteSite}
+            onDeleteContract={deleteContract}
+            onDeleteLeave={deleteLeave}
           />
         )}
 

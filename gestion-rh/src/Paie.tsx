@@ -42,12 +42,7 @@ export default function Paie({
 
   const employeesForMonth = employees.filter((employee) => {
     if (employee.status !== "Sorti") return true;
-    const hasMonthAttendance = attendance.some(
-      (record) =>
-        record.employeeId === employee.id && record.date.startsWith(month)
-    );
-    if (hasMonthAttendance) return true;
-    if (!employee.dateSortie) return true;
+    if (!employee.dateSortie) return false;
     return employee.dateSortie.slice(0, 7) >= month;
   });
 

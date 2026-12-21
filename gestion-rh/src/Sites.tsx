@@ -8,6 +8,7 @@ type Props = {
   onUpdate: (site: Site) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
   onOpenImport?: () => void;
+  onOpenArchive?: () => void;
 };
 
 const emptySite: Site = {
@@ -26,6 +27,7 @@ export default function Sites({
   onUpdate,
   onDelete,
   onOpenImport,
+  onOpenArchive,
 }: Props) {
   const [search, setSearch] = useState("");
   const [filterClient, setFilterClient] = useState("");
@@ -44,6 +46,8 @@ export default function Sites({
     new Set(sites.map((s) => s.manager.trim()).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b));
 
+  const archivedSiteCount = sites.filter((s) => s.status === "Inactif").length;
+
   const filtered = sites.filter((site) => {
     const q = search.trim().toLowerCase();
     if (q) {
@@ -52,7 +56,11 @@ export default function Sites({
     }
     if (filterClient && site.client !== filterClient) return false;
     if (filterManager && site.manager !== filterManager) return false;
-    if (filterStatus && site.status !== filterStatus) return false;
+    if (filterStatus) {
+      if (site.status !== filterStatus) return false;
+    } else if (site.status === "Inactif") {
+      return false;
+    }
 
     if (filterEffectif) {
       const count = employees.filter((e) => e.site === site.name).length;
@@ -161,6 +169,15 @@ export default function Sites({
           <p>{sites.length} sites enregistrés</p>
         </div>
         <div className="header-actions-group">
+          {onOpenArchive && archivedSiteCount > 0 && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={onOpenArchive}
+            >
+              Archive ({archivedSiteCount})
+            </button>
+          )}
           {onOpenImport && (
             <button
               type="button"
@@ -360,7 +377,9 @@ export default function Sites({
 
           <tbody>
             {filtered.map((site) => {
-              const count = employees.filter((e) => e.site === site.name).length;
+              const count = employees.filter(
+                (e) => e.site === site.name && e.status !== "Sorti"
+              ).length;
 
               return (
                 <tr key={site.id}>

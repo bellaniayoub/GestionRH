@@ -86,10 +86,28 @@ export default function Planning({
 
   const weekDates = getWeekDates(selectedDate);
 
-  const dayEntries = records.filter((record) => record.date === selectedDate);
+  function isEmployeeExitedForDate(
+    employee: Employee | undefined,
+    dateStr: string
+  ): boolean {
+    if (!employee || employee.status !== "Sorti") return false;
+    if (!employee.dateSortie) return true;
+    return (
+      dateStr.slice(0, 7) > employee.dateSortie.slice(0, 7) ||
+      dateStr > employee.dateSortie
+    );
+  }
+
+  const dayEntries = records.filter((record) => {
+    if (record.date !== selectedDate) return false;
+    const emp = employees.find((e) => e.id === record.employeeId);
+    return !isEmployeeExitedForDate(emp, selectedDate);
+  });
 
   const activeEmployees = employees.filter(
-    (employee) => employee.status === "Actif"
+    (employee) =>
+      employee.status === "Actif" &&
+      !isEmployeeExitedForDate(employee, selectedDate)
   );
 
   const planningSites = Array.from(
@@ -197,6 +215,13 @@ export default function Planning({
       return;
     }
 
+    if (isEmployeeExitedForDate(employee, selectedDate)) {
+      alert(
+        `${employee.name} est sorti(e) le ${employee.dateSortie || "—"} et ne peut pas être planifié(e) pour cette période.`
+      );
+      return;
+    }
+
     const existingForEmployee = records.find(
       (record) =>
         record.employeeId === employeeId &&
@@ -300,10 +325,12 @@ export default function Planning({
     const entriesToPrint =
       mode === "jour"
         ? filteredDayEntries
-        : records.filter(
-            (record) =>
-              weekDates.includes(record.date) && matchesEntryFilters(record)
-          );
+        : records.filter((record) => {
+            if (!weekDates.includes(record.date)) return false;
+            const emp = employees.find((e) => e.id === record.employeeId);
+            if (isEmployeeExitedForDate(emp, record.date)) return false;
+            return matchesEntryFilters(record);
+          });
 
     if (entriesToPrint.length === 0) {
       alert("Aucune affectation à exporter.");

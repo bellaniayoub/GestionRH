@@ -11,6 +11,7 @@ type EmployeesProps = {
   onUpdate: (employee: Employee) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
   onOpenImport?: () => void;
+  onOpenArchive?: () => void;
 };
 
 const emptyEmployee: Employee = {
@@ -38,6 +39,7 @@ export default function Employees({
   onUpdate,
   onDelete,
   onOpenImport,
+  onOpenArchive,
 }: EmployeesProps) {
   const [todayStr] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [search, setSearch] = useState("");
@@ -137,6 +139,8 @@ export default function Employees({
     ])
   );
 
+  const archivedCount = employees.filter((e) => e.status === "Sorti").length;
+
   const filteredEmployees = employees.filter((employee) => {
     const value = search.trim().toLowerCase();
     if (value) {
@@ -156,7 +160,9 @@ export default function Employees({
       return false;
     }
 
-    if (filterStatus && getDisplayStatus(employee) !== filterStatus) {
+    if (filterStatus) {
+      if (getDisplayStatus(employee) !== filterStatus) return false;
+    } else if (employee.status === "Sorti") {
       return false;
     }
 
@@ -396,6 +402,15 @@ export default function Employees({
         </div>
 
         <div className="header-actions-group">
+          {onOpenArchive && archivedCount > 0 && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={onOpenArchive}
+            >
+              Archive ({archivedCount})
+            </button>
+          )}
           {onOpenImport && (
             <button
               type="button"

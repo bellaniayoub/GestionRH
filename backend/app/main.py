@@ -1056,9 +1056,23 @@ def validate_planning(
     )
 
     accepted_leave_emp_ids = {leave.employee_id for leave in accepted_leaves}
+    company_emps = {
+        e.id: e
+        for e in db.query(models.Employee)
+        .filter(models.Employee.company_id == current_user.company_id)
+        .all()
+    }
+
+    def _is_exited_for_date(emp_id: str) -> bool:
+        emp = company_emps.get(emp_id)
+        if not emp or emp.status != "Sorti":
+            return False
+        if not emp.date_sortie:
+            return True
+        return date[:7] > emp.date_sortie[:7] or date > emp.date_sortie
 
     for entry in day_entries:
-        if entry.employee_id in accepted_leave_emp_ids:
+        if entry.employee_id in accepted_leave_emp_ids or _is_exited_for_date(entry.employee_id):
             continue
         att_status = "Présent" if entry.status == "Travail" else "Repos"
         existing = (
@@ -1089,6 +1103,8 @@ def validate_planning(
             )
 
     for leave in accepted_leaves:
+        if _is_exited_for_date(leave.employee_id):
+            continue
         note_label = f"Congé : {leave.type}" if leave.type else "Congé accepté"
         existing = (
             db.query(models.Attendance)
