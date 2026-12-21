@@ -1144,6 +1144,7 @@ function App() {
           <Paie
             employees={employees}
             attendance={attendance}
+            leaves={leaves}
             remises={remises}
             onAddRemise={addRemise}
             onDeleteRemise={deleteRemise}

@@ -2,11 +2,12 @@ import { useState } from "react";
 import * as XLSX from "xlsx";
 import { getWorkedDayValue } from "./Pointage";
 import SearchableSelect from "./SearchableSelect";
-import type { Attendance, Employee, Remise } from "./types";
+import type { Attendance, Employee, Leave, Remise } from "./types";
 
 type Props = {
   employees: Employee[];
   attendance: Attendance[];
+  leaves: Leave[];
   remises: Remise[];
   onAddRemise: (remise: Remise) => Promise<void> | void;
   onDeleteRemise: (id: string) => Promise<void> | void;
@@ -15,6 +16,7 @@ type Props = {
 export default function Paie({
   employees,
   attendance,
+  leaves,
   remises,
   onAddRemise,
   onDeleteRemise,
@@ -64,13 +66,51 @@ export default function Paie({
         .toFixed(2)
     );
 
+    const congeDates = new Set(
+      monthAttendance
+        .filter((record) => record.status === "Congé")
+        .map((record) => record.date)
+    );
+    const recordedDates = new Set(monthAttendance.map((record) => record.date));
+
+    const monthStart = `${month}-01`;
+    const [mYear, mNum] = month.split("-").map(Number);
+    const daysInMonth = new Date(mYear, mNum, 0).getDate();
+    const monthEnd = `${month}-${String(daysInMonth).padStart(2, "0")}`;
+
+    for (const leave of leaves) {
+      if (leave.employeeId !== employee.id || leave.status !== "Accepté") {
+        continue;
+      }
+      const startStr =
+        leave.dateDebut > monthStart ? leave.dateDebut : monthStart;
+      const endStr = leave.dateFin < monthEnd ? leave.dateFin : monthEnd;
+      if (startStr > endStr) continue;
+
+      const cur = new Date(`${startStr}T12:00:00`);
+      const end = new Date(`${endStr}T12:00:00`);
+      while (cur <= end) {
+        const y = cur.getFullYear();
+        const m = String(cur.getMonth() + 1).padStart(2, "0");
+        const d = String(cur.getDate()).padStart(2, "0");
+        const dayStr = `${y}-${m}-${d}`;
+        if (!recordedDates.has(dayStr)) {
+          congeDates.add(dayStr);
+        }
+        cur.setDate(cur.getDate() + 1);
+      }
+    }
+
+    const congeDays = congeDates.size;
+    const payableDays = Number((workedDays + congeDays).toFixed(2));
+
     const reposDays = new Set(
       monthAttendance
         .filter((record) => record.status === "Repos")
         .map((record) => record.date)
     ).size;
 
-    const calculatedSalary = workedDays * dailySalary;
+    const calculatedSalary = payableDays * dailySalary;
 
     const employeeRemises = remises
       .filter((remise) => remise.employeeId === employee.id)
@@ -93,6 +133,8 @@ export default function Paie({
       baseSalary,
       dailySalary,
       workedDays,
+      congeDays,
+      payableDays,
       reposDays,
       calculatedSalary,
       employeeRemises,
@@ -270,27 +312,25 @@ export default function Paie({
       [],
       [
         "Nom et prénom",
-        "CIN",
-        "Poste",
         "Site",
-        "Type de contrat",
-        "Statut",
         "Salaire de base (DH)",
+        "Prix / jour (DH)",
         "Jours travaillés",
-        "Jours repos",
+        "Jours congé (payés)",
+        "Jours payés",
+        "Jours repos (non payés)",
         "Salaire calculé (DH)",
         "Remises (DH)",
         "Net à payer (DH)",
       ],
       ...filteredPayroll.map((emp) => [
         emp.name,
-        emp.cin || "",
-        emp.poste || "",
         emp.site || "Sans site",
-        emp.contractType,
-        emp.status,
         round2(emp.baseSalary),
+        round2(emp.dailySalary),
         round2(emp.workedDays),
+        emp.congeDays,
+        round2(emp.payableDays),
         emp.reposDays,
         round2(emp.calculatedSalary),
         round2(emp.totalRemises),
@@ -299,12 +339,11 @@ export default function Paie({
       [
         "TOTAL",
         "",
-        "",
-        "",
-        "",
-        "",
         round2(filteredPayroll.reduce((s, e) => s + e.baseSalary, 0)),
+        "",
         round2(filteredPayroll.reduce((s, e) => s + e.workedDays, 0)),
+        filteredPayroll.reduce((s, e) => s + e.congeDays, 0),
+        round2(filteredPayroll.reduce((s, e) => s + e.payableDays, 0)),
         filteredPayroll.reduce((s, e) => s + e.reposDays, 0),
         round2(totalBrut),
         round2(totalRemises),
@@ -320,8 +359,11 @@ export default function Paie({
       [
         "Nom et prénom",
         "Site",
-        "Type contrat",
+        "Salaire de base (DH)",
+        "Prix / jour (DH)",
         "Jours travaillés",
+        "Jours congé",
+        "Jours payés",
         "Salaire calculé (DH)",
         "Remises (DH)",
         "Net à payer (DH)",
@@ -329,8 +371,11 @@ export default function Paie({
       ...contractedEmployees.map((emp) => [
         emp.name,
         emp.site || "Sans site",
-        emp.contractType,
+        round2(emp.baseSalary),
+        round2(emp.dailySalary),
         round2(emp.workedDays),
+        emp.congeDays,
+        round2(emp.payableDays),
         round2(emp.calculatedSalary),
         round2(emp.totalRemises),
         round2(emp.netSalary),
@@ -338,8 +383,11 @@ export default function Paie({
       [
         "TOTAL",
         "",
+        round2(contractedEmployees.reduce((s, e) => s + e.baseSalary, 0)),
         "",
         round2(contractedEmployees.reduce((s, e) => s + e.workedDays, 0)),
+        contractedEmployees.reduce((s, e) => s + e.congeDays, 0),
+        round2(contractedEmployees.reduce((s, e) => s + e.payableDays, 0)),
         round2(contractedEmployees.reduce((s, e) => s + e.calculatedSalary, 0)),
         round2(contractedEmployees.reduce((s, e) => s + e.totalRemises, 0)),
         round2(contractedEmployees.reduce((s, e) => s + e.netSalary, 0)),
@@ -355,7 +403,10 @@ export default function Paie({
         "Nom et prénom",
         "Site",
         "Salaire de base (DH)",
+        "Prix / jour (DH)",
         "Jours travaillés",
+        "Jours congé",
+        "Jours payés",
         "Jours repos",
         "Salaire calculé (DH)",
         "Remises (DH)",
@@ -366,7 +417,10 @@ export default function Paie({
         emp.name,
         emp.site || "Sans site",
         round2(emp.baseSalary),
+        round2(emp.dailySalary),
         round2(emp.workedDays),
+        emp.congeDays,
+        round2(emp.payableDays),
         emp.reposDays,
         round2(emp.calculatedSalary),
         round2(emp.totalRemises),
@@ -377,7 +431,10 @@ export default function Paie({
         "TOTAL",
         "",
         round2(nonContractedEmployees.reduce((s, e) => s + e.baseSalary, 0)),
+        "",
         round2(nonContractedEmployees.reduce((s, e) => s + e.workedDays, 0)),
+        nonContractedEmployees.reduce((s, e) => s + e.congeDays, 0),
+        round2(nonContractedEmployees.reduce((s, e) => s + e.payableDays, 0)),
         nonContractedEmployees.reduce((s, e) => s + e.reposDays, 0),
         round2(nonContractedEmployees.reduce((s, e) => s + e.calculatedSalary, 0)),
         round2(nonContractedEmployees.reduce((s, e) => s + e.totalRemises, 0)),
@@ -718,7 +775,7 @@ export default function Paie({
               <tr>
                 <th>Employé</th>
                 <th>Salaire base</th>
-                <th>Jours travaillés</th>
+                <th>Jours payés</th>
                 <th>Salaire calculé</th>
                 <th>Remises</th>
                 <th>Net à payer</th>
@@ -751,7 +808,17 @@ export default function Paie({
                       </small>
                     </td>
                     <td>{formatDH(employee.baseSalary)}</td>
-                    <td>{employee.workedDays}</td>
+                    <td>
+                      <strong>{employee.payableDays}</strong>
+                      {employee.congeDays > 0 && (
+                        <>
+                          <br />
+                          <small>
+                            {employee.workedDays} trav. + {employee.congeDays} congé
+                          </small>
+                        </>
+                      )}
+                    </td>
                     <td>{formatDH(employee.calculatedSalary)}</td>
                     <td>{formatDH(employee.totalRemises)}</td>
                     <td>
@@ -856,7 +923,7 @@ export default function Paie({
             <tr>
               <th>Nom et prénom</th>
               <th>Salaire de base</th>
-              <th>Jours travaillés</th>
+              <th>Jours payés</th>
               <th>Jours repos</th>
               <th>Salaire calculé</th>
               <th>Remise</th>
@@ -869,7 +936,10 @@ export default function Paie({
               <tr key={employee.id}>
                 <td>{employee.name}</td>
                 <td>{formatDH(employee.baseSalary)}</td>
-                <td>{employee.workedDays}</td>
+                <td>
+                  {employee.payableDays}
+                  {employee.congeDays > 0 ? ` (${employee.workedDays}+${employee.congeDays}C)` : ""}
+                </td>
                 <td>{employee.reposDays}</td>
                 <td>{formatDH(employee.calculatedSalary)}</td>
                 <td>{formatDH(employee.totalRemises)}</td>
