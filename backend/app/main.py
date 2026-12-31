@@ -268,7 +268,7 @@ cors_origins = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
+        "http://localhost:5173,http://127.0.0.1:5173,https://rhmanager.ma,https://www.rhmanager.ma",
     ).split(",")
     if origin.strip()
 ]
@@ -276,7 +276,7 @@ cors_origins = [
 cors_origin_regex = (
     os.getenv(
         "CORS_ORIGIN_REGEX",
-        r"^https://.*\.vercel\.app$",
+        r"^https://(.*\.vercel\.app|(www\.)?rhmanager\.ma)$",
     ).strip()
     or None
 )
